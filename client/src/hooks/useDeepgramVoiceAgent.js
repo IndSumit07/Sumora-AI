@@ -632,20 +632,25 @@ export function useDeepgramVoiceAgent({
                 listen: {
                   provider: {
                     type: "deepgram",
-                    model: "nova-2",
-                    language: "en-IN",
+                    model: "flux-general-en",
+                    version: "v2",
                   },
                 },
                 speak: {
                   provider: {
                     type: "deepgram",
-                    model: "aura-asteria-en",
+                    model: "flux-hannah-en",
+                    version: "v2",
+                    speed: 1,
+                    expressivity: 2,
                   },
                 },
                 think: {
                   provider: {
-                    type: "open_ai",
-                    model: "gpt-4o-mini",
+                    type: "deepgram",
+                    model: "think-fast",
+                    temperature: 0.6,
+                    voice_prompt_opt_out: false,
                   },
                   prompt: finalPrompt,
                   functions: [
