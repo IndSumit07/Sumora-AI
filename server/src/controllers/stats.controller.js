@@ -16,7 +16,12 @@ export async function getStats(req, res) {
         feedback: { $cond: [{ $eq: ["$score", 0] }, "$feedback", { graded: true }] },
       } },
     ]).cursor();
-    for await (const row of cursor) stats.add(row);
+    for await (const row of cursor) {
+      // Aggregation skips Mongoose defaults. The collection identifies coding
+      // sessions even when old documents have an absent or stale mode.
+      const mode = Model === CodingInterview ? "coding" : row.mode === "prepare" ? "prepare" : "job";
+      stats.add({ ...row, mode });
+    }
   }
   for await (const report of InterviewReport.find(owner, "title role matchScore createdAt").lean().cursor()) {
     stats.add({ ...report, mode: "analysis" });

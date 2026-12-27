@@ -4,7 +4,7 @@ export function normalizeHistory(row) {
   if (typeof feedback === "string") {
     try { feedback = JSON.parse(feedback); } catch { feedback = null; }
   }
-  const failed = feedback?.weaknesses?.includes("The AI failed to generate structured feedback");
+  const failed = Array.isArray(feedback?.weaknesses) && feedback.weaknesses.includes("The AI failed to generate structured feedback");
   const graded = row.status === "completed" && feedback && !feedback.insufficientData &&
     !failed && Number.isFinite(row.score);
   return { ...row, feedback, score: graded ? row.score : null };
@@ -26,7 +26,9 @@ export function createSummary(now = Date.now()) {
   let weekActivity = 0, monthActivity = 0, logs = 0;
   function add(row) {
     const report = row.mode === "analysis";
-    const type = row.mode === "job" ? "interview" : row.mode;
+    // Live interviews created before Prepare was introduced have no mode.
+    // Never use an unchecked stored value as a metrics key.
+    const type = ["prepare", "coding", "analysis"].includes(row.mode) ? row.mode : "interview";
     const completed = report || row.status === "completed";
     const score = report ? row.matchScore : normalizeHistory(row).score;
     for (const key of report ? [type] : [type, "overall"]) {
