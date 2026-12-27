@@ -1,3 +1,4 @@
+import { Link as RouterLink } from "react-router-dom";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Plus,
@@ -210,6 +211,10 @@ const ReportDisplay = ({ report, onDownloadPdf, pdfLoading }) => {
               <Calendar size={11} />
               Generated {date}
             </div>
+            <RouterLink to={`/dashboard/coach/new?report=${report._id}`}
+              className="mt-4 inline-flex rounded-xl bg-[#ea580c] px-4 py-2 text-sm font-semibold text-white hover:bg-[#d24e0b]">
+              Prepare for this job
+            </RouterLink>
           </div>
           <div className="flex flex-col items-center gap-4 sm:flex-row sm:gap-8">
             <MatchScoreRing score={report.matchScore ?? 0} />

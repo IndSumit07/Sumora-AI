@@ -1,3 +1,4 @@
+import { closeVoiceRelay } from "../services/voiceRelay.js";
 import { voiceGrant } from "./voice.controller.js";
 import { charge } from "../services/balance.js";
 import { normalizeHistory, historySummary } from "../services/history.js";
@@ -18,6 +19,7 @@ import { normalizeHistory, historySummary } from "../services/history.js";
 
 import mongoose from "mongoose";
 import { resumeSource } from "../services/resume.js";
+import Target from "../models/target.model.js";
 import LiveInterview from "../models/liveInterview.model.js";
 import User from "../models/user.model.js";
 import {
@@ -127,6 +129,18 @@ async function completeInterview(interview, { skipFeedback = false } = {}) {
   interview.status = "completed";
   await interview.save();
 
+  // A completed grade is durable even if updating the optional checklist fails.
+  if (interview.target && interview.targetTask && Number.isFinite(overallScore)) {
+    try {
+      await Target.updateOne(
+        { user: interview.user, _id: interview.target, "tasks._id": interview.targetTask },
+        { $set: { "tasks.$.done": true } },
+      );
+    } catch (error) {
+      console.warn("Practice progress update failed", error.name);
+    }
+  }
+  closeVoiceRelay(interview._id);
   cleanupChain(interview._id.toString());
   return { feedback, score: overallScore };
 }
@@ -172,11 +186,13 @@ export async function startInterviewController(req, res) {
   try {
     const {
       resumeText = "",
-      role,
-      jobDescription,
       difficulty = "medium",
-      companyProfile = { type: "preset", key: "general" },
     } = req.body;
+    const target = req.practiceTarget;
+    const { role, jobDescription } = target || req.body;
+    const companyProfile = target
+      ? { type: "custom", name: target.company || "Target job", title: target.role }
+      : req.body.companyProfile || { type: "preset", key: "general" };
 
     if (!role?.trim())
       return res.status(400).json({ message: "role is required." });
@@ -199,6 +215,7 @@ export async function startInterviewController(req, res) {
     const interview = new LiveInterview({
       user: req.user.id,
       mode: "job",
+      target: target?._id,
       resumeText: resumeText.trim().slice(0, CONFIG.limits.RESUME_TEXT_MAX),
       role: role.trim().slice(0, CONFIG.limits.ROLE_MAX_LENGTH),
       jobDescription: jobDescription.trim().slice(0, CONFIG.limits.JOB_DESCRIPTION_MAX),
@@ -233,7 +250,11 @@ export async function startInterviewController(req, res) {
     // Persist the first question to the conversation array
     let voiceToken;
     if (req.body.voice === true) {
-      try { voiceToken = await voiceGrant(); } catch {
+      try {
+        voiceToken = await voiceGrant(req.body.relay === true ? {
+          id: interview._id, expires: Date.now() + CONFIG.interview.DURATION_MS,
+        } : null);
+      } catch {
         cleanupChain(String(interview._id));
         return res.status(503).json({ message: "Voice unavailable. No tokens charged." });
       }
@@ -244,6 +265,7 @@ export async function startInterviewController(req, res) {
 
     // Deduct tokens
     if (!await charge(user, CONFIG.tokens.LIVE_INTERVIEW, interview)) {
+      closeVoiceRelay(interview._id);
       cleanupChain(String(interview._id));
       return res.status(402).json({ message: "Insufficient tokens." });
     }
@@ -299,6 +321,9 @@ export async function startPrepareController(req, res) {
     const interview = new LiveInterview({
       user: req.user.id,
       mode: "prepare",
+      target: req.practiceTarget?._id,
+      targetTask: req.practiceTask?._id,
+      practiceExercise: req.practiceTask?.exercise,
       subject: subject.trim().slice(0, CONFIG.limits.SUBJECT_MAX_LENGTH),
       topic: topic.trim().slice(0, CONFIG.limits.TOPIC_MAX_LENGTH),
       resumeText: resumeText.trim().slice(0, CONFIG.limits.RESUME_TEXT_MAX),
@@ -314,11 +339,16 @@ export async function startPrepareController(req, res) {
       interview.topic,
       interview.resumeText,
       interview.difficulty,
+      interview.practiceExercise,
     );
 
     let voiceToken;
     if (req.body.voice === true) {
-      try { voiceToken = await voiceGrant(); } catch {
+      try {
+        voiceToken = await voiceGrant(req.body.relay === true ? {
+          id: interview._id, expires: Date.now() + CONFIG.interview.DURATION_MS,
+        } : null);
+      } catch {
         cleanupChain(String(interview._id));
         return res.status(503).json({ message: "Voice unavailable. No tokens charged." });
       }
@@ -328,6 +358,7 @@ export async function startPrepareController(req, res) {
     await interview.save();
 
     if (!await charge(user, CONFIG.tokens.PREPARE_INTERVIEW, interview)) {
+      closeVoiceRelay(interview._id);
       cleanupChain(String(interview._id));
       return res.status(402).json({ message: "Insufficient tokens." });
     }
@@ -737,6 +768,7 @@ export async function deleteLiveInterviewController(req, res) {
     if (!interview)
       return res.status(404).json({ message: "Interview not found." });
 
+    closeVoiceRelay(interviewId);
     cleanupChain(interviewId);
 
     // Invalidate caches

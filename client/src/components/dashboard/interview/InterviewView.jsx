@@ -1,3 +1,4 @@
+import { Link, useNavigate } from "react-router-dom";
 import {
   useCallback,
   useEffect,
@@ -488,7 +489,8 @@ const LIVE_INTERVIEW_COST = 20;
 const SetupStep = ({ company, roleKey, onBack, onStarted }) => {
   const { uploadResume, startInterview } = useInterview();
   const { user, setUser } = useAuth();
-  const role = getRoleByKey(roleKey);
+  const target = company.target;
+  const role = target ? { name: target.role, jobDescription: target.jobDescription } : getRoleByKey(roleKey);
   const [logoError, setLogoError] = useState(false);
   const [resumeFile, setResumeFile] = useState(null);
   const [resumeText, setResumeText] = useState("");
@@ -547,7 +549,7 @@ const SetupStep = ({ company, roleKey, onBack, onStarted }) => {
     }
 
     const companyProfile = {
-      type: "preset",
+      type: target ? "custom" : "preset",
       key: company.key,
       name: company.name,
     };
@@ -559,6 +561,7 @@ const SetupStep = ({ company, roleKey, onBack, onStarted }) => {
     try {
       const { interviewId, question, takeToken, startedAt, tokensLeft } =
         await startInterview({
+          targetId: target?._id,
           role: finalRole,
           jobDescription: finalJobDesc,
           resumeText,
@@ -886,7 +889,8 @@ const EmptyPanel = ({ onNew }) => (
 
 // ── Main InterviewView ────────────────────────────────────────────────────────
 
-export default function InterviewView() {
+export default function InterviewView({ target }) {
+  const navigate = useNavigate();
   const {
     getAllLiveInterviews,
     getLiveInterviewById,
@@ -901,11 +905,13 @@ export default function InterviewView() {
 
   // Right-panel view state
   // "empty" | "detail" | "companies" | "roles" | "setup" | "new-interview" | "new-feedback"
-  const [view, setView] = useState("companies");
+  const [view, setView] = useState(target ? "setup" : "companies");
 
   // Selection state for the 3-step flow
-  const [selectedCompany, setSelectedCompany] = useState(null);
-  const [selectedRoleKey, setSelectedRoleKey] = useState(null);
+  const [selectedCompany, setSelectedCompany] = useState(() =>
+    target ? { key: "custom", name: target.company || "Target job", target } : null,
+  );
+  const [selectedRoleKey, setSelectedRoleKey] = useState(target ? "custom" : null);
 
   // Selected interview detail
   const [selectedInterview, setSelectedInterview] = useState(null);
@@ -992,7 +998,7 @@ export default function InterviewView() {
   };
 
   const handleNew = () => {
-    requestExit(resetNewInterview);
+    requestExit(target ? () => navigate("/dashboard/interview") : resetNewInterview);
   };
 
   // ── Browser back-button interception for the 3-step flow ──────────────────
@@ -1008,9 +1014,10 @@ export default function InterviewView() {
   }, []);
 
   useEffect(() => {
+    if (target) return;
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
-  }, [handlePopState]);
+  }, [handlePopState, target]);
 
   // Step 1 → 2: company selected
   const handleCompanySelected = (company) => {
@@ -1138,7 +1145,7 @@ Start by introducing yourself as an interviewer at ${resolvedCompanyName} and as
     }
   };
 
-  const handleRetry = () => handleNew();
+  const handleRetry = () => target ? setView("setup") : handleNew();
 
   const handleAnalyze = () => {
     if (interviewId) return openInterviewDetail(interviewId);
@@ -1307,7 +1314,7 @@ Start by introducing yourself as an interviewer at ${resolvedCompanyName} and as
           </div>
 
           {/* Step indicator for setup flow */}
-          {["companies", "roles", "setup"].includes(view) && (
+          {!selectedCompany?.target && ["companies", "roles", "setup"].includes(view) && (
             <div className="flex items-center gap-2 mb-6 text-xs">
               <button
                 onClick={() => setView("companies")}
@@ -1383,7 +1390,7 @@ Start by introducing yourself as an interviewer at ${resolvedCompanyName} and as
             <SetupStep
               company={selectedCompany}
               roleKey={selectedRoleKey}
-              onBack={() => setView("roles")}
+              onBack={() => selectedCompany.target ? navigate("/dashboard/coach/" + target._id) : setView("roles")}
               onStarted={handleStarted}
             />
           )}
@@ -1443,6 +1450,11 @@ Start by introducing yourself as an interviewer at ${resolvedCompanyName} and as
             </div>
           )}
 
+          {view === "new-feedback" && target && (
+            <Link to={"/dashboard/coach/" + target._id} className="mb-3 inline-block text-sm font-medium text-[#ea580c]">
+              ← Back to practice plan
+            </Link>
+          )}
           {view === "new-feedback" && (
             <InterviewFeedback
               interviewId={interviewId}

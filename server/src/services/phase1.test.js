@@ -8,6 +8,7 @@ import { resumeSource, renderResume } from "./resume.js";
 import { CACHE_KEYS } from "./redis.service.js";
 import { CONFIG } from "../configs/app.config.js";
 import { voiceGrant, getVoiceToken } from "../controllers/voice.controller.js";
+import Target from "../models/target.model.js";
 import LiveInterview from "../models/liveInterview.model.js";
 import CodingInterview from "../models/codingInterview.model.js";
 import InterviewReport from "../models/interviewReport.model.js";
@@ -183,10 +184,10 @@ test("voice credentials are short-lived grants and require an active owned sessi
     return Response.json({ access_token: "temporary" });
   });
   assert.equal(await voiceGrant(), "temporary");
-  t.mock.method(LiveInterview, "exists", async filter => {
+  t.mock.method(LiveInterview, "findOne", filter => {
     assert.equal(filter.user, "owner");
     assert.equal(filter.status, "active");
-    return false;
+    return { select: () => ({ lean: async () => null }) };
   });
   const res = response();
   await getVoiceToken({ user: { id: "owner" }, body: { interviewId: id } }, res);
@@ -219,7 +220,7 @@ test("account deletion clears only the requested account and its practice record
   t.mock.method(User, "findById", () => ({ select: async () => ({ email: "fixture@example.org" }) }));
   t.mock.method(User, "findByIdAndDelete", async value => assert.equal(value, id));
   for (const Model of [LiveInterview, CodingInterview]) t.mock.method(Model, "distinct", async () => []);
-  for (const Model of [LiveInterview, CodingInterview, InterviewReport, Session, Feedback, Otp]) {
+  for (const Model of [LiveInterview, CodingInterview, InterviewReport, Session, Feedback, Target, Otp]) {
     t.mock.method(Model, "deleteMany", async filter => {
       assert.deepEqual(filter, Model === Otp ? { email: "fixture@example.org" } : { user: id });
       deleted.push(Model.modelName);
@@ -228,7 +229,7 @@ test("account deletion clears only the requested account and its practice record
   const res = { ...response(), clearCookie() {} };
   await deleteAccountController({ user: { id }, cookies: {} }, res);
   assert.equal(res.code, 200);
-  assert.equal(deleted.length, 6);
+  assert.equal(deleted.length, 7);
 });
 
 test("short voice sessions finish without a grade, even when recovering a checkpoint", async t => {

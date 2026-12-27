@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { Navigate, Outlet, Link, useLocation } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import {
+  Sparkles,
   Mic,
   BarChart2,
   BookOpen,
@@ -23,6 +24,7 @@ import SiteFeedbackModal from "../components/SiteFeedbackModal";
 
 const NAV = [
   { to: "/dashboard", icon: Home, label: "Home", exact: true },
+  { to: "/dashboard/coach", icon: Sparkles, label: "Coach" },
   { to: "/dashboard/prepare", icon: BookOpen, label: "Prepare" },
   { to: "/dashboard/interview", icon: Mic, label: "Interview" },
   { to: "/dashboard/coding", icon: Code2, label: "Coding" },
@@ -158,7 +160,7 @@ const DashboardPage = () => {
           <img src="/logo.png" alt="Sumora" className="h-12 w-auto" />
         </Link>
 
-        <nav className="flex-1 flex flex-col gap-4 w-full px-2">
+        <nav className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-4 w-full px-2">
           {NAV.map(({ to, icon: Icon, label, exact }) => {
             const active = exact
               ? location.pathname === to

@@ -75,3 +75,4 @@ jobs:
               exit 1
             fi
             docker compose ps
+            docker compose exec -T server node scripts/check-voice.js

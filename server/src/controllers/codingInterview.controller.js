@@ -1,3 +1,4 @@
+import { closeVoiceRelay } from "../services/voiceRelay.js";
 import { charge } from "../services/balance.js";
 import { normalizeHistory, historySummary } from "../services/history.js";
 import mongoose from "mongoose";
@@ -356,6 +357,7 @@ async function completeCodingInterview(interview) {
   interview.feedback = feedback ? JSON.stringify(feedback) : "";
   interview.score = overallScore;
   interview.completedAt = new Date();
+  closeVoiceRelay(interview._id);
   interview.status = "completed";
   await interview.save();
 
@@ -449,6 +451,7 @@ export async function deleteCodingInterviewController(req, res) {
     if (!interview)
       return res.status(404).json({ message: "Interview not found." });
 
+    closeVoiceRelay(interviewId);
     cleanupChain(interviewId);
 
     await cacheDelPattern(`interviews:list:${req.user.id}:*`);

@@ -9,7 +9,7 @@ async function startVoice(path, payload) {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
   stream.getTracks().forEach(track => track.stop());
   const requested = Date.now();
-  const { data } = await api.post(path, { ...payload, voice: true });
+  const { data } = await api.post(path, { ...payload, voice: true, relay: true });
   // A reconnect must request a fresh short-lived credential.
   let token = data.voiceToken;
   delete data.voiceToken;

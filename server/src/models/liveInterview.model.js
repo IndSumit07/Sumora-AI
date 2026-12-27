@@ -37,6 +37,9 @@ const liveInterviewSchema = new mongoose.Schema(
       index: true,
       required: true,
     },
+    target: { type: mongoose.Schema.Types.ObjectId, ref: "Target", index: true },
+    targetTask: mongoose.Schema.Types.ObjectId,
+    practiceExercise: { type: String, maxlength: 1200 },
     resumeText: { type: String, default: "" },
     // job-mode fields
     role: { type: String, default: "", trim: true, maxlength: 150 },

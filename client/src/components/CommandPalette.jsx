@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import {
+  Sparkles,
   Home,
   Mic,
   BarChart2,
@@ -17,6 +18,12 @@ const ITEMS = [
     icon: Home,
     label: "Home",
     description: "Dashboard overview",
+  },
+  {
+    to: "/dashboard/coach",
+    icon: Sparkles,
+    label: "Coach",
+    description: "Target jobs, practice plans and feedback",
   },
   {
     to: "/dashboard/interview",

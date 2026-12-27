@@ -5,6 +5,7 @@ import Lenis from "lenis";
 import ServerWakeOverlay from "./components/ServerWakeOverlay";
 
 const HomePage = lazy(() => import("./pages/HomePage"));
+import PracticeRoute from "./components/dashboard/PracticeRoute";
 import SeoManager from "./components/SeoManager";
 
 const LoginPage = lazy(() => import("./pages/LoginPage"));
@@ -19,6 +20,7 @@ const AnalyzeView = lazy(() => import("./components/dashboard/analyze/AnalyzeVie
 const PrepareView = lazy(() => import("./components/dashboard/prepare/PrepareView"));
 const CodingInterviewView = lazy(() => import("./components/dashboard/coding/CodingInterviewView"));
 const BillingView = lazy(() => import("./components/dashboard/billing/BillingView"));
+const CoachView = lazy(() => import("./components/dashboard/CoachView"));
 const StatsView = lazy(() => import("./components/dashboard/views/StatsView"));
 
 const ProtectedRoute = ({ children }) => {
@@ -107,10 +109,11 @@ const App = () => {
           }
         >
           <Route index element={<DashboardHome />} />
-          <Route path="interview" element={<InterviewView />} />
+          <Route path="coach/:id?" element={<CoachView />} />
+          <Route path="interview" element={<PracticeRoute screen={InterviewView} />} />
           <Route path="coding" element={<CodingInterviewView />} />
           <Route path="analyze" element={<AnalyzeView />} />
-          <Route path="prepare" element={<PrepareView />} />
+          <Route path="prepare" element={<PracticeRoute screen={PrepareView} />} />
           <Route path="stats" element={<StatsView />} />
           <Route path="billing" element={<BillingView />} />
         </Route>

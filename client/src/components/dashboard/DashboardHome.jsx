@@ -237,10 +237,14 @@ const DashboardHome = () => {
   const tokens = user?.tokens || 0;
   const [activeFilter, setActiveFilter] = useState("All Services");
 
+  const [plan, setPlan] = useState(null);
   const [stats, setStats] = useState(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
+    api.get("/interview/targets", { signal: controller.signal })
+      .then(({ data }) => setPlan(data.targets.find(t => t.next && (!t.interviewDate || t.interviewDate >= new Date().toLocaleDateString("sv-SE"))) || null))
+      .catch(() => {});
     api.get("/interview/stats", { signal: controller.signal })
       .then(({ data }) => setStats(data))
       .catch(() => { if (!controller.signal.aborted) setFailed(true); });
@@ -512,16 +516,15 @@ const DashboardHome = () => {
 
               <div className="mb-3">
                 <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-1 rounded-full bg-[#7c3aed]/10 text-[#7c3aed]">
-                  Interview Prep
+                  {plan ? <span className="break-words">{plan.role}</span> : "Interview Prep"}
                 </span>
               </div>
 
               <h3 className="text-sm font-bold text-gray-900 dark:text-white leading-snug mb-2">
-                Master Behavioral Questions with the STAR Method
+                {plan ? <span className="break-words">{plan.next.topic}</span> : "Master Behavioral Questions with the STAR Method"}
               </h3>
               <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed mb-4">
-                Structured practice for "tell me about yourself", conflict
-                resolution, and leadership scenarios.
+                {plan ? <span className="line-clamp-3 break-words">{plan.next.exercise}</span> : 'Structured practice for "tell me about yourself", conflict resolution, and leadership scenarios.'}
               </p>
 
               <div className="flex items-center gap-2 mb-5">
@@ -535,10 +538,10 @@ const DashboardHome = () => {
               </div>
 
               <Link
-                to="/dashboard/prepare"
+                to={plan ? `/dashboard/coach/${plan._id}` : "/dashboard/prepare"}
                 className="flex items-center justify-center gap-2 w-full py-2.5 rounded-xl bg-[#ea580c] text-white text-sm font-semibold hover:bg-[#d24e0b] transition-all hover:shadow-lg hover:shadow-orange-200 dark:hover:shadow-orange-900/30 active:scale-[0.98]"
               >
-                Start Prep <ArrowRight size={14} />
+                {plan ? `Open plan · ${plan.minutes} min` : "Start Prep"} <ArrowRight size={14} />
               </Link>
             </div>
 

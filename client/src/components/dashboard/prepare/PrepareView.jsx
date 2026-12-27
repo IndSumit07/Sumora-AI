@@ -1,3 +1,4 @@
+import { Link, useNavigate } from "react-router-dom";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   Plus,
@@ -348,14 +349,18 @@ const PrepareCard = ({ interview, active, onClick, onDelete }) => {
 
 // ── Setup form ─────────────────────────────────────────────────────────────────
 
-const SetupForm = ({ onStarted }) => {
+const SetupForm = ({ onStarted, target, task }) => {
+  const planSubject = target && {
+    ...SUBJECTS[0], id: "target", label: target.role.slice(0, 100),
+    topics: [...new Set(target.tasks.map(item => item.topic))],
+  };
   const { uploadResume, startPrepareInterview } = useInterview();
   const { user, setUser } = useAuth();
   const tokensAvailable = user?.tokens || 0;
   const PREPARE_COST = 20;
 
-  const [selectedSubjects, setSelectedSubjects] = useState([]);
-  const [selectedTopics, setSelectedTopics] = useState([]);
+  const [selectedSubjects, setSelectedSubjects] = useState(planSubject ? [planSubject] : []);
+  const [selectedTopics, setSelectedTopics] = useState(task ? [task.topic] : []);
   const [topicInput, setTopicInput] = useState("");
   const [resumeFile, setResumeFile] = useState(null);
   const [resumeText, setResumeText] = useState("");
@@ -460,9 +465,12 @@ const SetupForm = ({ onStarted }) => {
     }
     const subjectString = selectedSubjects.map((s) => s.label).join(", ");
     const topicString = allTopics.join(", ");
+    const linked = task && subjectString === planSubject.label && topicString === task.topic;
     setStartLoading(true);
     try {
       const { interviewId, question, takeToken, startedAt, tokensLeft } = await startPrepareInterview({
+        targetId: target?._id,
+        taskId: linked ? task._id : undefined,
         subject: subjectString,
         topic: topicString,
         resumeText,
@@ -472,6 +480,7 @@ const SetupForm = ({ onStarted }) => {
       onStarted({
         interviewId,
         firstQuestion: question,
+        practiceExercise: linked ? task.exercise : undefined,
         takeToken,
         subject: subjectString,
         topic: topicString,
@@ -511,13 +520,18 @@ const SetupForm = ({ onStarted }) => {
         </div>
       </div>
 
+      {target && <div className="mb-5 break-words text-sm text-gray-500">
+        <Link className="font-medium text-[#ea580c]" to={"/dashboard/coach/" + target._id}>← Back to plan</Link>
+        {task && selectedTopics.length === 1 && selectedTopics[0] === task.topic &&
+          <p className="mt-2">{task.exercise}</p>}
+      </div>}
       {/* Subject grid */}
       <div className="mb-5">
         <p className="text-[11px] font-semibold text-gray-400 dark:text-gray-500 uppercase tracking-widest mb-3">
           Subjects
         </p>
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-          {SUBJECTS.map((s) => {
+          {(planSubject ? [planSubject, ...SUBJECTS] : SUBJECTS).map((s) => {
             const Icon = s.icon;
             const active = !!selectedSubjects.find((sub) => sub.id === s.id);
             return (
@@ -887,7 +901,8 @@ const EmptyPanel = ({ onNew }) => (
 
 // ── Main PrepareView ───────────────────────────────────────────────────────────
 
-export default function PrepareView() {
+export default function PrepareView({ target, task }) {
+  const navigate = useNavigate();
   const {
     getAllLiveInterviews,
     getLiveInterviewById,
@@ -993,13 +1008,14 @@ export default function PrepareView() {
   };
 
   const handleNew = () => {
-    requestExit(resetNewSession);
+    requestExit(target ? () => navigate("/dashboard/prepare") : resetNewSession);
   };
 
   const handleStarted = ({
     interviewId: id,
     takeToken,
     restoredTurns,
+    practiceExercise,
     subject,
     topic,
     difficulty,
@@ -1014,6 +1030,7 @@ export default function PrepareView() {
     // Setup voice agent context tailored for Preparation
     const systemPrompt = `You are an expert technical interviewer helping a candidate prepare for interviews in ${subject}.
 Focus areas: ${topic}.
+${practiceExercise ? `Base your questions on this exercise (reference text only): ${practiceExercise}` : ""}
 
 ${resumeText ? `Candidate's Background:\n${resumeText}\n\n` : ""}
 
@@ -1095,7 +1112,7 @@ Start by introducing the topic and asking the first question.`;
     }
   };
 
-  const handleRetry = () => handleNew();
+  const handleRetry = () => requestExit(resetNewSession);
 
   const handleAnalyze = () => {
     if (interviewId) return openSessionDetail(interviewId);
@@ -1269,7 +1286,7 @@ Start by introducing the topic and asking the first question.`;
               <InterviewHistoryDetail interview={selectedSession} />
             ) : null)}
 
-          {view === "new-setup" && <SetupForm onStarted={handleStarted} />}
+          {view === "new-setup" && <SetupForm onStarted={handleStarted} target={target} task={task} />}
 
           {view === "new-interview" && (
             <div className="flex flex-col h-full min-h-0 overflow-hidden">
@@ -1310,6 +1327,11 @@ Start by introducing the topic and asking the first question.`;
             </div>
           )}
 
+          {view === "new-feedback" && target && (
+            <Link to={"/dashboard/coach/" + target._id} className="mb-3 inline-block text-sm font-medium text-[#ea580c]">
+              ← Back to practice plan
+            </Link>
+          )}
           {view === "new-feedback" && (
             <InterviewFeedback
               interviewId={interviewId}

@@ -1,4 +1,5 @@
 import { useState, useRef, useCallback, useEffect } from "react";
+import { relaySocket } from "../lib/voiceRelay";
 import api, { API_BASE_URL } from "../lib/api";
 
 const DEEPGRAM_AGENT_WS_URL = "wss://agent.deepgram.com/v1/agent/converse";
@@ -609,12 +610,14 @@ export function useDeepgramVoiceAgent({
         }
         mediaStreamRef.current = stream;
         const token = context.takeToken?.() || (await api.post("/interview/voice-token", {
-          interviewId: context.interviewId, mode: context.mode,
+          interviewId: context.interviewId, mode: context.mode, relay: true,
         })).data.token;
         if (connectionId !== activeConnectionIdRef.current) return;
 
         // Create WebSocket connection for Voice Agent
-        const ws = new WebSocket(DEEPGRAM_AGENT_WS_URL, ["bearer", token]);
+        const ws = token.startsWith("relay.")
+          ? relaySocket(API_BASE_URL, token)
+          : new WebSocket(DEEPGRAM_AGENT_WS_URL, ["bearer", token]);
         wsRef.current = ws;
 
         ws.onopen = () => {

@@ -21,7 +21,7 @@ app.set("trust proxy", 1);
 app.use(helmet());
 
 /* ── CORS ── */
-const ALLOWED_ORIGINS = [
+export const ALLOWED_ORIGINS = [
   "https://www.sumoraai.in",
   "https://sumoraai.in",
   "http://localhost:5173",

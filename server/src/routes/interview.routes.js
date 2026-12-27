@@ -1,5 +1,8 @@
 import { getVoiceToken, speak } from "../controllers/voice.controller.js";
 import { getStats } from "../controllers/stats.controller.js";
+import {
+  listTargets, createTarget, getTarget, updateTask, deleteTarget, attachTarget,
+} from "../controllers/target.controller.js";
 import express from "express";
 import { authMiddleware } from "../middlewares/auth.middleware.js";
 import {
@@ -42,6 +45,11 @@ import {
 } from "../controllers/codingInterview.controller.js";
 
 const interviewRouter = express.Router();
+interviewRouter.get("/targets", apiLimiter, authMiddleware, listTargets);
+interviewRouter.post("/targets", aiLimiter, authMiddleware, createTarget);
+interviewRouter.get("/targets/:id", apiLimiter, authMiddleware, getTarget);
+interviewRouter.patch("/targets/:id/tasks/:taskId", apiLimiter, authMiddleware, updateTask);
+interviewRouter.delete("/targets/:id", apiLimiter, authMiddleware, deleteTarget);
 interviewRouter.get("/stats", apiLimiter, authMiddleware, getStats);
 interviewRouter.post("/voice-token", apiLimiter, authMiddleware, getVoiceToken);
 interviewRouter.post("/tts", aiLimiter, authMiddleware, speak);
@@ -94,6 +102,7 @@ interviewRouter.post(
   "/start",
   aiLimiter,
   authMiddleware,
+  attachTarget,
   startInterviewController,
 );
 // POST /api/interview/prepare/start      — start standalone topic-focused prepare session
@@ -101,6 +110,7 @@ interviewRouter.post(
   "/prepare/start",
   aiLimiter,
   authMiddleware,
+  attachTarget,
   startPrepareController,
 );
 // POST /api/interview/answer             — submit answer, return next question

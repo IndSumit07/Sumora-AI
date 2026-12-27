@@ -1,3 +1,5 @@
+import { closeVoiceRelay } from "../services/voiceRelay.js";
+import Target from "../models/target.model.js";
 import LiveInterview from "../models/liveInterview.model.js";
 import CodingInterview from "../models/codingInterview.model.js";
 import InterviewReport from "../models/interviewReport.model.js";
@@ -636,11 +638,12 @@ export async function deleteAccountController(req, res) {
       LiveInterview.distinct("_id", owner), CodingInterview.distinct("_id", owner),
     ]);
     await Promise.all([
-      ...[LiveInterview, CodingInterview, InterviewReport, Session, SiteFeedback]
+      ...[LiveInterview, CodingInterview, InterviewReport, Session, SiteFeedback, Target]
         .map((model) => model.deleteMany(owner)),
       Otp.deleteMany({ email: user.email }),
       cacheDelPattern(`ai:${req.user.id}:*`),
     ]);
+    [...live, ...coding].forEach(closeVoiceRelay);
     live.forEach(id => clearLive(String(id)));
     coding.forEach(id => clearCoding(String(id)));
     await User.findByIdAndDelete(req.user.id);
