@@ -67,7 +67,22 @@ jobs:
               done
               return 1
             }
-            if ! docker compose up -d --no-build server || ! check_ready; then
+            # Compose can reuse an existing container after an env file edit.
+            # Check only the expected setting, without printing environment values.
+            refresh=
+            key_pattern='^[[:space:]]*(export[[:space:]]+)?DEEPGRAM_API_KEY[[:space:]]*=[[:space:]]*[^[:space:]#]'
+            if grep -Eq "$key_pattern" ./server/.env; then
+              echo "Voice configuration found in EC2 server/.env"
+              if ! docker compose exec -T server node -e 'process.exit(process.env.DEEPGRAM_API_KEY?.trim() ? 0 : 1)'; then
+                refresh=--force-recreate
+                echo "Refreshing backend container to load voice configuration"
+              fi
+            elif [ -f ./.env ] && grep -Eq "$key_pattern" ./.env; then
+              echo "Voice configuration found only in EC2 project root .env"
+            else
+              echo "Voice configuration absent from both EC2 environment files"
+            fi
+            if ! docker compose up -d --no-build $refresh server || ! check_ready; then
               if [ -n "$previous" ] && [ -n "$current" ]; then
                 docker tag "$previous" "$current"
                 docker compose up -d --no-build --force-recreate server
