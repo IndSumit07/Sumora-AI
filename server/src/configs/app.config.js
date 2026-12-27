@@ -16,6 +16,7 @@ export const CONFIG = {
 
   // ── Interview Settings ──────────────────────────────────────────────────────
   interview: {
+    CODING_DURATION_MS: 45 * 60 * 1000,
     DURATION_MS: 30 * 60 * 1000, // 30 minutes
     MIN_ANSWERS_FOR_ANALYSIS: 5,
     DIFFICULTIES: ["easy", "medium", "hard"],
@@ -24,7 +25,7 @@ export const CONFIG = {
 
   // ── Text / Input Limits ───────────────────────────────────────────────────
   limits: {
-    RESUME_TEXT_MAX: 8000,
+    RESUME_TEXT_MAX: 24000,
     JOB_DESCRIPTION_MAX: 5000,
     SELF_DESCRIPTION_MAX: 2000,
     ROLE_MAX_LENGTH: 150,
@@ -93,7 +94,6 @@ export const CONFIG = {
     MARGIN_LEFT: "10mm",
     MARGIN_RIGHT: "10mm",
     SCALE: 0.85,
-    PAGE_RANGES: "1",
   },
 
   // ── External APIs ───────────────────────────────────────────────────────────

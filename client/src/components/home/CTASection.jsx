@@ -1,5 +1,4 @@
 import { useNavigate } from "react-router-dom";
-import { ArrowRight } from "lucide-react";
 import { LiquidMetalButton } from "../ui/liquid-metal-button";
 
 export default function CTASection() {

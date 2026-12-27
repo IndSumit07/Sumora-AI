@@ -1,3 +1,6 @@
+import { voiceGrant } from "./voice.controller.js";
+import { charge } from "../services/balance.js";
+import { normalizeHistory, historySummary } from "../services/history.js";
 /**
  * liveInterview.controller.js
  *
@@ -14,7 +17,7 @@
  */
 
 import mongoose from "mongoose";
-import { PDFParse } from "pdf-parse";
+import { resumeSource } from "../services/resume.js";
 import LiveInterview from "../models/liveInterview.model.js";
 import User from "../models/user.model.js";
 import {
@@ -31,26 +34,12 @@ import { CONFIG, parsePagination } from "../configs/app.config.js";
 import {
   cacheGet,
   cacheSet,
-  cacheDel,
   cacheDelPattern,
   CACHE_KEYS,
   CACHE_TTL,
   invalidateUserCache,
 } from "../services/redis.service.js";
 import crypto from "crypto";
-
-// ── Helper: parse PDF buffer via pdf-parse ────────────────────────────────────
-
-async function parsePdf(buffer) {
-  try {
-    const parser = new PDFParse({ data: buffer });
-    const result = await parser.getText();
-    return (result.text || "").trim().slice(0, CONFIG.limits.RESUME_TEXT_MAX);
-  } catch (err) {
-    console.warn("PDF parse failed:", err.message);
-    return "";
-  }
-}
 
 function parseStoredFeedback(feedbackValue) {
   if (!feedbackValue) return null;
@@ -71,7 +60,7 @@ function isInterviewExpired(interview) {
 
 async function completeInterview(interview, { skipFeedback = false } = {}) {
   let feedback = null;
-  let overallScore = 0;
+  let overallScore = null;
 
   if (!skipFeedback) {
     const answeredTurns = (interview.conversation || []).filter((turn) =>
@@ -94,7 +83,6 @@ async function completeInterview(interview, { skipFeedback = false } = {}) {
         answeredCount: 0,
         requiredCount: CONFIG.interview.MIN_ANSWERS_FOR_ANALYSIS,
       };
-      overallScore = 0;
     } else if (answeredTurns.length < CONFIG.interview.MIN_ANSWERS_FOR_ANALYSIS) {
       // Not enough answers for a meaningful score analysis
       feedback = {
@@ -110,7 +98,6 @@ async function completeInterview(interview, { skipFeedback = false } = {}) {
         answeredCount: answeredTurns.length,
         requiredCount: CONFIG.interview.MIN_ANSWERS_FOR_ANALYSIS,
       };
-      overallScore = 0;
     } else {
       // Check cache for feedback based on conversation hash
       const conversationHash = crypto
@@ -118,7 +105,7 @@ async function completeInterview(interview, { skipFeedback = false } = {}) {
         .update(JSON.stringify(interview.conversation))
         .digest("hex")
         .slice(0, 32);
-      const feedbackCacheKey = CACHE_KEYS.aiFeedback(conversationHash);
+      const feedbackCacheKey = CACHE_KEYS.aiFeedback(interview.user, conversationHash);
 
       feedback = await cacheGet(feedbackCacheKey);
 
@@ -135,6 +122,8 @@ async function completeInterview(interview, { skipFeedback = false } = {}) {
 
   interview.feedback = feedback ? JSON.stringify(feedback) : "";
   interview.score = overallScore;
+  interview.checkpoint = undefined;
+  interview.completedAt = new Date();
   interview.status = "completed";
   await interview.save();
 
@@ -160,7 +149,8 @@ export async function uploadResumeController(req, res) {
       return res.status(400).json({ message: "Only PDF files are accepted." });
     }
 
-    const resumeText = await parsePdf(req.file.buffer);
+    const resumeText = await resumeSource(req, res);
+    if (!resumeText) return;
 
     return res.status(200).json({ resumeText });
   } catch (error) {
@@ -205,8 +195,8 @@ export async function startInterviewController(req, res) {
         .json({ message: "Insufficient tokens to start a live interview." });
     }
 
-    // Persist the interview document first so we have the _id for the chain key
-    const interview = await LiveInterview.create({
+    // Mongoose assigns the chain ID before the first save.
+    const interview = new LiveInterview({
       user: req.user.id,
       mode: "job",
       resumeText: resumeText.trim().slice(0, CONFIG.limits.RESUME_TEXT_MAX),
@@ -241,12 +231,22 @@ export async function startInterviewController(req, res) {
     );
 
     // Persist the first question to the conversation array
+    let voiceToken;
+    if (req.body.voice === true) {
+      try { voiceToken = await voiceGrant(); } catch {
+        cleanupChain(String(interview._id));
+        return res.status(503).json({ message: "Voice unavailable. No tokens charged." });
+      }
+      res.set("Cache-Control", "no-store");
+    }
     interview.conversation.push({ question: firstQuestion, answer: "" });
     await interview.save();
 
     // Deduct tokens
-    user.tokens -= CONFIG.tokens.LIVE_INTERVIEW;
-    await user.save();
+    if (!await charge(user, CONFIG.tokens.LIVE_INTERVIEW, interview)) {
+      cleanupChain(String(interview._id));
+      return res.status(402).json({ message: "Insufficient tokens." });
+    }
 
     // Invalidate caches
     await cacheDelPattern(`interviews:list:${req.user.id}:*`);
@@ -255,6 +255,7 @@ export async function startInterviewController(req, res) {
     return res.status(201).json({
       interviewId: interview._id,
       question: firstQuestion,
+      voiceToken,
       startedAt: interview.createdAt,
       endsAt: new Date(
         new Date(interview.createdAt).getTime() + CONFIG.interview.DURATION_MS,
@@ -295,7 +296,7 @@ export async function startPrepareController(req, res) {
         .json({ message: "Insufficient tokens for prepare mode." });
     }
 
-    const interview = await LiveInterview.create({
+    const interview = new LiveInterview({
       user: req.user.id,
       mode: "prepare",
       subject: subject.trim().slice(0, CONFIG.limits.SUBJECT_MAX_LENGTH),
@@ -315,11 +316,21 @@ export async function startPrepareController(req, res) {
       interview.difficulty,
     );
 
+    let voiceToken;
+    if (req.body.voice === true) {
+      try { voiceToken = await voiceGrant(); } catch {
+        cleanupChain(String(interview._id));
+        return res.status(503).json({ message: "Voice unavailable. No tokens charged." });
+      }
+      res.set("Cache-Control", "no-store");
+    }
     interview.conversation.push({ question: firstQuestion, answer: "" });
     await interview.save();
 
-    user.tokens -= CONFIG.tokens.PREPARE_INTERVIEW;
-    await user.save();
+    if (!await charge(user, CONFIG.tokens.PREPARE_INTERVIEW, interview)) {
+      cleanupChain(String(interview._id));
+      return res.status(402).json({ message: "Insufficient tokens." });
+    }
 
     // Invalidate caches
     await cacheDelPattern(`interviews:list:${req.user.id}:*`);
@@ -328,6 +339,7 @@ export async function startPrepareController(req, res) {
     return res.status(201).json({
       interviewId: interview._id,
       question: firstQuestion,
+      voiceToken,
       startedAt: interview.createdAt,
       endsAt: new Date(
         new Date(interview.createdAt).getTime() + CONFIG.interview.DURATION_MS,
@@ -388,7 +400,6 @@ export async function answerInterviewController(req, res) {
       const completed = await completeInterview(interview);
 
       // Invalidate single interview cache
-      await cacheDel(CACHE_KEYS.interviewById(interviewId));
       await cacheDelPattern(`interviews:list:${req.user.id}:*`);
 
       return res.status(200).json({
@@ -439,9 +450,23 @@ export async function answerInterviewController(req, res) {
  * Generates structured feedback from the full conversation, persists it and
  * marks the interview as completed.
  */
+export async function checkpointController(req, res) {
+  const { interviewId, revision, turns } = req.body;
+  if (!mongoose.isObjectIdOrHexString(interviewId) || !Number.isSafeInteger(revision) ||
+      revision < 1 || !Array.isArray(turns) || !turns.length || turns.length > 2000 ||
+      !turns.every(t => ["user", "agent"].includes(t?.role) && typeof t.text === "string")) {
+    return res.sendStatus(400);
+  }
+  await LiveInterview.updateOne({
+    _id: interviewId, user: req.user.id, status: "active",
+    $or: [{ "checkpoint.revision": { $exists: false } }, { "checkpoint.revision": { $lt: revision } }],
+  }, { $set: { checkpoint: { revision, turns } } }, { timestamps: false });
+  res.sendStatus(204);
+}
+
 export async function endInterviewController(req, res) {
   try {
-    const { interviewId, skipFeedback = false, conversationTurns } = req.body;
+    const { interviewId, skipFeedback = false } = req.body;
 
     if (!interviewId)
       return res.status(400).json({ message: "interviewId is required." });
@@ -457,10 +482,12 @@ export async function endInterviewController(req, res) {
     if (interview.status === "completed") {
       return res.status(200).json({
         feedback: parseStoredFeedback(interview.feedback),
-        score: interview.score || 0,
+        score: normalizeHistory(interview.toObject()).score,
       });
     }
 
+    const conversationTurns = req.body.conversationTurns?.length
+      ? req.body.conversationTurns : interview.checkpoint?.turns;
     // In interactive mode, client may send transcript turns at end.
     // Persist full conversation if it contains agent/user turns.
     if (Array.isArray(conversationTurns) && conversationTurns.length > 0) {
@@ -519,7 +546,6 @@ export async function endInterviewController(req, res) {
     const completed = await completeInterview(interview, { skipFeedback });
 
     // Invalidate caches
-    await cacheDel(CACHE_KEYS.interviewById(interviewId));
     await cacheDelPattern(`interviews:list:${req.user.id}:*`);
 
     return res.status(200).json(completed);
@@ -589,7 +615,6 @@ export async function submitInterviewFeedbackController(req, res) {
     await interview.save();
 
     // Invalidate single interview cache
-    await cacheDel(CACHE_KEYS.interviewById(interviewId));
 
     return res.status(200).json({
       message: "Feedback submitted successfully.",
@@ -613,36 +638,11 @@ export async function getLiveInterviewController(req, res) {
     if (!mongoose.Types.ObjectId.isValid(interviewId))
       return res.status(400).json({ message: "Invalid interviewId." });
 
-    const cacheKey = CACHE_KEYS.interviewById(interviewId);
-    let result = await cacheGet(cacheKey);
-
-    if (!result) {
-      const interview = await LiveInterview.findOne({
-        _id: interviewId,
-        user: req.user.id,
-      });
-      if (!interview)
-        return res.status(404).json({ message: "Interview not found." });
-
-      let parsedFeedback = null;
-      if (interview.feedback) {
-        try {
-          parsedFeedback = JSON.parse(interview.feedback);
-        } catch {
-          /* raw string */
-        }
-      }
-
-      result = {
-        interview: {
-          ...interview.toObject(),
-          feedback: parsedFeedback ?? interview.feedback,
-        },
-      };
-
-      await cacheSet(cacheKey, result, CACHE_TTL.INTERVIEW);
-    }
-
+    const interview = await LiveInterview.findOne({
+      _id: interviewId, user: req.user.id,
+    }).lean();
+    if (!interview) return res.status(404).json({ message: "Interview not found." });
+    const result = { interview: normalizeHistory(interview) };
     return res.status(200).json(result);
   } catch (error) {
     console.error("Get live interview error:", error);
@@ -661,6 +661,9 @@ export async function getLiveInterviewController(req, res) {
 export async function getAllLiveInterviewsController(req, res) {
   try {
     const query = { user: req.user.id };
+    if (req.query.mode && !["job", "prepare"].includes(req.query.mode)) {
+      return res.status(400).json({ message: "Invalid mode." });
+    }
     if (req.query.mode) query.mode = req.query.mode;
 
     const { page, limit, skip } = parsePagination(req.query);
@@ -682,6 +685,7 @@ export async function getAllLiveInterviewsController(req, res) {
           subject: 1,
           topic: 1,
           score: 1,
+          feedback: 1,
           status: 1,
           difficulty: 1,
           companyKey: 1,
@@ -695,7 +699,7 @@ export async function getAllLiveInterviewsController(req, res) {
       ]);
 
       result = {
-        interviews,
+        interviews: interviews.map(historySummary),
         pagination: {
           page,
           limit,
@@ -736,7 +740,6 @@ export async function deleteLiveInterviewController(req, res) {
     cleanupChain(interviewId);
 
     // Invalidate caches
-    await cacheDel(CACHE_KEYS.interviewById(interviewId));
     await cacheDelPattern(`interviews:list:${req.user.id}:*`);
 
     return res.status(200).json({ message: "Interview deleted." });

@@ -35,12 +35,10 @@ export const CACHE_KEYS = {
   user: (userId) => `user:${userId}`,
   userTokens: (userId) => `user:tokens:${userId}`,
   reportsList: (userId, page, limit) => `reports:list:${userId}:${page}:${limit}`,
-  reportById: (reportId) => `report:${reportId}`,
   interviewsList: (userId, mode, page, limit) =>
-    `interviews:list:${userId}:${mode || "all"}:${page}:${limit}`,
-  interviewById: (interviewId) => `interview:${interviewId}`,
-  aiReport: (hash) => `ai:report:${hash}`,
-  aiFeedback: (hash) => `ai:feedback:${hash}`,
+    `interviews:list:${userId}:v2:${mode || "all"}:${page}:${limit}`,
+  aiReport: (userId, hash) => `ai:${userId}:report:${hash}`,
+  aiFeedback: (userId, hash) => `ai:${userId}:feedback:${hash}`,
   blacklist: (token) => `blacklist:${token}`,
   rateLimit: (key) => `ratelimit:${key}`,
 };

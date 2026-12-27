@@ -266,6 +266,13 @@ sumora-ai/
 
 ---
 
+## Production rollout
+
+- Deploy the updated API and client together. Remove any old Deepgram browser build variable, rotate previously public keys and rebuild the client. Set the new key only in the server environment.
+- Configure Razorpay to send `payment.captured`, `order.paid`, `refund.processed` and `refund.failed` to `https://<api-host>/api/payment/webhook`. Set the matching webhook secret on the server. Verify in staging before accepting payments. Investigate any prolonged `refunding` status against the provider before releasing a token hold.
+- Check `GET /api/ready` after deployment. Retain the previous working image for rollback. Confirm the privacy and terms pages match your provider agreements and retention practices.
+- Run `npm --prefix server test`, `npm --prefix client run lint` and `npm --prefix client run build` before release. For the browser checks, build the client with `VITE_API_URL=http://localhost:3000` and run `npm --prefix server run test:client` with Chrome installed.
+
 ## 🚀 Getting Started
 
 ### Prerequisites
@@ -314,7 +321,6 @@ Create `client/.env`:
 
 ```env
 VITE_API_URL=http://localhost:3000
-VITE_DEEPGRAM_API_KEY=your_deepgram_api_key
 VITE_GOOGLE_CLIENT_ID=your_google_client_id
 VITE_TURNSTILE_SITE_KEY=your_turnstile_site_key
 VITE_LOGO_DEV_TOKEN=your_logo_dev_token
@@ -337,12 +343,14 @@ Client runs at `http://localhost:5173`.
 | Variable | Description | Required |
 |---|---|---|
 | `PORT` | Server port (default: `3000`) | No |
-| `MONGODB_URI` | MongoDB connection string | ✅ |
+| `MONGO_URI` | MongoDB connection string | ✅ |
 | `JWT_SECRET` | Secret for JWT signing | ✅ |
 | `GOOGLE_API_KEY` | Google Gemini API key | ✅ |
 | `GROQ_API_KEY` | Groq API key (LangChain) | ✅ |
 | `GROQ_MODEL` | Groq model override (default: `openai/gpt-oss-120b`) | No |
 | `GEMINI_MODEL` | Gemini model override (default: `gemini-2.5-flash`) | No |
+| `DEEPGRAM_API_KEY` | Server-only [Deepgram grant key](https://developers.deepgram.com/guides/fundamentals/token-based-authentication) with Member permissions | Required for voice |
+| `RAZORPAY_WEBHOOK_SECRET` | Separate signing secret for [payment and refund notifications](https://razorpay.com/docs/webhooks) | Required for webhook recovery |
 | `RAZORPAY_KEY_ID` | Razorpay key ID | ✅ |
 | `RAZORPAY_KEY_SECRET` | Razorpay secret | ✅ |
 | `GOOGLE_CLIENT_ID` | Google OAuth client ID | ✅ |
@@ -357,7 +365,6 @@ Client runs at `http://localhost:5173`.
 | Variable | Description | Required |
 |---|---|---|
 | `VITE_API_URL` | Backend API URL | ✅ |
-| `VITE_DEEPGRAM_API_KEY` | Deepgram API key for voice | ✅ |
 | `VITE_GOOGLE_CLIENT_ID` | Google OAuth client ID | ✅ |
 | `VITE_TURNSTILE_SITE_KEY` | Cloudflare Turnstile site key | ✅ |
 | `VITE_LOGO_DEV_TOKEN` | Logo.dev API token | No |
@@ -523,7 +530,6 @@ Set these in the root `.env` for Docker Compose:
 
 ```env
 VITE_API_URL=http://localhost:3000
-VITE_DEEPGRAM_API_KEY=your_key
 VITE_GOOGLE_CLIENT_ID=your_key
 VITE_TURNSTILE_SITE_KEY=your_key
 VITE_LOGO_DEV_TOKEN=your_key

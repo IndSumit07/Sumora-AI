@@ -70,16 +70,10 @@ const CommandPalette = ({ open, onClose }) => {
 
   useEffect(() => {
     if (open) {
-      setQuery("");
-      setActiveIndex(0);
       const t = setTimeout(() => inputRef.current?.focus(), 0);
       return () => clearTimeout(t);
     }
   }, [open]);
-
-  useEffect(() => {
-    setActiveIndex(0);
-  }, [query]);
 
   const go = (to) => {
     navigate(to);
@@ -119,7 +113,7 @@ const CommandPalette = ({ open, onClose }) => {
             ref={inputRef}
             type="text"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => { setQuery(e.target.value); setActiveIndex(0); }}
             onKeyDown={handleKeyDown}
             placeholder="Search pages…"
             className="flex-1 bg-transparent text-sm text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 outline-none"

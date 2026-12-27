@@ -1,3 +1,11 @@
+import LiveInterview from "../models/liveInterview.model.js";
+import CodingInterview from "../models/codingInterview.model.js";
+import InterviewReport from "../models/interviewReport.model.js";
+import Session from "../models/session.model.js";
+import SiteFeedback from "../models/siteFeedback.model.js";
+import { cleanupChain as clearLive } from "../services/interviewService.js";
+import { cleanupChain as clearCoding } from "../services/codingInterviewService.js";
+import { cacheDelPattern } from "../services/redis.service.js";
 import User from "../models/user.model.js";
 import Otp from "../models/otp.model.js";
 import Blacklist from "../models/blacklist.model.js";
@@ -9,7 +17,6 @@ import { verifyTurnstileToken } from "../services/turnstile.service.js";
 import {
   cacheGet,
   cacheSet,
-  cacheDel,
   CACHE_KEYS,
   CACHE_TTL,
   invalidateUserCache,
@@ -623,12 +630,21 @@ export async function deleteAccountController(req, res) {
     if (!user) {
       return res.status(404).json({ message: "User not found" });
     }
-    if (token) {
-      await Blacklist.create({ token });
-      await cacheSet(`blacklist:${token}`, true, 86400);
-    }
+    const owner = { user: req.user.id };
+    // Keep payment records for reconciliation. Practice history belongs to the account.
+    const [live, coding] = await Promise.all([
+      LiveInterview.distinct("_id", owner), CodingInterview.distinct("_id", owner),
+    ]);
+    await Promise.all([
+      ...[LiveInterview, CodingInterview, InterviewReport, Session, SiteFeedback]
+        .map((model) => model.deleteMany(owner)),
+      Otp.deleteMany({ email: user.email }),
+      cacheDelPattern(`ai:${req.user.id}:*`),
+    ]);
+    live.forEach(id => clearLive(String(id)));
+    coding.forEach(id => clearCoding(String(id)));
     await User.findByIdAndDelete(req.user.id);
-    await Otp.deleteMany({ email: user.email });
+    if (token) await cacheSet(CACHE_KEYS.blacklist(token), true, 86400);
 
     // Invalidate all user caches
     await invalidateUserCache(req.user.id);

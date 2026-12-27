@@ -1,24 +1,25 @@
-import { useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { useAuth } from "./context/AuthContext";
 import Lenis from "lenis";
 import ServerWakeOverlay from "./components/ServerWakeOverlay";
 
-import HomePage from "./pages/HomePage";
-import LoginPage from "./pages/LoginPage";
-import RegisterPage from "./pages/RegisterPage";
-import VerifyOtpPage from "./pages/VerifyOtpPage";
-import ForgotPasswordPage from "./pages/ForgotPasswordPage";
-import ResetPasswordPage from "./pages/ResetPasswordPage";
-import DashboardPage from "./pages/DashboardPage";
-import DashboardHome from "./components/dashboard/DashboardHome";
-import InterviewView from "./components/dashboard/interview/InterviewView";
-import AnalyzeView from "./components/dashboard/analyze/AnalyzeView";
-import PrepareView from "./components/dashboard/prepare/PrepareView";
-import CodingInterviewView from "./components/dashboard/coding/CodingInterviewView";
-import BillingView from "./components/dashboard/billing/BillingView";
-import StatsView from "./components/dashboard/views/StatsView";
+const HomePage = lazy(() => import("./pages/HomePage"));
 import SeoManager from "./components/SeoManager";
+
+const LoginPage = lazy(() => import("./pages/LoginPage"));
+const RegisterPage = lazy(() => import("./pages/RegisterPage"));
+const VerifyOtpPage = lazy(() => import("./pages/VerifyOtpPage"));
+const ForgotPasswordPage = lazy(() => import("./pages/ForgotPasswordPage"));
+const ResetPasswordPage = lazy(() => import("./pages/ResetPasswordPage"));
+const DashboardPage = lazy(() => import("./pages/DashboardPage"));
+const DashboardHome = lazy(() => import("./components/dashboard/DashboardHome"));
+const InterviewView = lazy(() => import("./components/dashboard/interview/InterviewView"));
+const AnalyzeView = lazy(() => import("./components/dashboard/analyze/AnalyzeView"));
+const PrepareView = lazy(() => import("./components/dashboard/prepare/PrepareView"));
+const CodingInterviewView = lazy(() => import("./components/dashboard/coding/CodingInterviewView"));
+const BillingView = lazy(() => import("./components/dashboard/billing/BillingView"));
+const StatsView = lazy(() => import("./components/dashboard/views/StatsView"));
 
 const ProtectedRoute = ({ children }) => {
   const { user, loading } = useAuth();
@@ -72,6 +73,7 @@ const App = () => {
     <>
       <SeoManager />
       <ServerWakeOverlay />
+      <Suspense fallback={null}>
       <Routes>
         {/* Public */}
         <Route path="/" element={<HomePage />} />
@@ -116,6 +118,7 @@ const App = () => {
         {/* Fallback */}
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      </Suspense>
     </>
   );
 };

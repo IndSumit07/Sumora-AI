@@ -34,7 +34,6 @@ import {
   COMPANIES,
   JOB_ROLES,
   getRoleByKey,
-  getCompanyByKey,
   buildVoiceCompanyStylePrompt,
 } from "../../../shared/companyInterviewProfiles";
 import useServiceExitGuard from "../../../hooks/useServiceExitGuard";
@@ -133,7 +132,7 @@ const InterviewCard = ({ interview, active, onClick, onDelete }) => {
             </span>
           )}
           <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${cls}`}>
-            {interview.status === "completed" ? `${interview.score ?? 0} · ` : ""}
+            {interview.status === "completed" && interview.score != null ? `${interview.score} · ` : ""}
             {label}
           </span>
         </div>
@@ -558,7 +557,7 @@ const SetupStep = ({ company, roleKey, onBack, onStarted }) => {
 
     setStartLoading(true);
     try {
-      const { interviewId, question, startedAt, tokensLeft } =
+      const { interviewId, question, takeToken, startedAt, tokensLeft } =
         await startInterview({
           role: finalRole,
           jobDescription: finalJobDesc,
@@ -572,6 +571,7 @@ const SetupStep = ({ company, roleKey, onBack, onStarted }) => {
       onStarted({
         interviewId,
         firstQuestion: question,
+        takeToken,
         role: finalRole,
         jobDescription: finalJobDesc,
         resumeText,
@@ -583,7 +583,7 @@ const SetupStep = ({ company, roleKey, onBack, onStarted }) => {
       });
       return true;
     } catch (err) {
-      toast.error(err.response?.data?.message || "Failed to start interview.");
+      toast.error(err.response?.data?.message || err.message || "Failed to start interview.");
       return false;
     } finally {
       setStartLoading(false);
@@ -955,6 +955,15 @@ export default function InterviewView() {
     setDetailLoading(true);
     try {
       const iv = await getLiveInterviewById(id);
+      if (iv.status === "active") {
+        const turns = iv.checkpoint?.turns || iv.conversation.flatMap(({ question, answer }) =>
+          answer ? [{ role: "agent", text: question }, { role: "user", text: answer }] : []);
+        handleStarted({
+          ...iv, interviewId: iv._id, startedAt: iv.createdAt, restoredTurns: turns,
+          companyProfile: { key: iv.companyKey, name: iv.companyName },
+        });
+        return;
+      }
       setSelectedInterview(iv);
     } catch {
       toast.error("Failed to load interview.");
@@ -1022,6 +1031,8 @@ export default function InterviewView() {
   // Step 3: interview started
   const handleStarted = ({
     interviewId: id,
+    takeToken,
+    restoredTurns,
     role,
     jobDescription,
     resumeText,
@@ -1058,9 +1069,12 @@ Your job is to:
 Start by introducing yourself as an interviewer at ${resolvedCompanyName} and asking your first question about the candidate's background.`;
 
     setVoiceContext({
-      systemPrompt,
+      systemPrompt: `${systemPrompt}\nUse ${difficulty} difficulty.`,
       context: {
         interviewId: id,
+        takeToken,
+        restoredTurns,
+        difficulty,
         role,
         jobDescription,
         resumeText,
@@ -1072,6 +1086,7 @@ Start by introducing yourself as an interviewer at ${resolvedCompanyName} and as
     });
 
     setView("new-interview");
+    if (restoredTurns) return;
     // optimistic list entry
     setInterviews((prev) => [
       {
@@ -1089,7 +1104,7 @@ Start by introducing yourself as an interviewer at ${resolvedCompanyName} and as
   };
 
   const handleEnd = (fb, sc) => {
-    const finalScore = Number.isFinite(sc) ? sc : 0;
+    const finalScore = Number.isFinite(sc) ? sc : null;
     setInterviews((prev) =>
       prev.map((iv) =>
         iv._id === interviewId
@@ -1125,19 +1140,8 @@ Start by introducing yourself as an interviewer at ${resolvedCompanyName} and as
 
   const handleRetry = () => handleNew();
 
-  const handleAnalyze = async () => {
-    if (!interviewId) return;
-    setSelectedId(interviewId);
-    setView("detail");
-    setDetailLoading(true);
-    try {
-      const iv = await getLiveInterviewById(interviewId);
-      setSelectedInterview(iv);
-    } catch {
-      toast.error("Failed to load interview.");
-    } finally {
-      setDetailLoading(false);
-    }
+  const handleAnalyze = () => {
+    if (interviewId) return openInterviewDetail(interviewId);
   };
 
   return (
@@ -1425,9 +1429,6 @@ Start by introducing yourself as an interviewer at ${resolvedCompanyName} and as
                     context={voiceContext.context}
                     startedAt={sessionStartedAt}
                     durationMs={30 * 60 * 1000}
-                    onTranscriptUpdate={(msg) => {
-                      console.log("[Transcript]", msg);
-                    }}
                     onEnd={handleEnd}
                   />
                 ) : (

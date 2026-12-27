@@ -3,7 +3,6 @@ import { useParams, useNavigate, Link } from "react-router-dom";
 import {
   ArrowLeft,
   ChevronDown,
-  ExternalLink,
   Sparkles,
   Pencil,
   Trash2,
@@ -186,7 +185,6 @@ const ReportDetailView = () => {
   const {
     getSessionById,
     generateReport,
-    generatePdf,
     deleteSession,
     updateSession,
   } = useInterview();
@@ -196,7 +194,6 @@ const ReportDetailView = () => {
   const [activeReportId, setActiveReportId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
-  const [pdfLoading, setPdfLoading] = useState(false);
 
   // Generate report modal
   const [genModalOpen, setGenModalOpen] = useState(false);
@@ -218,8 +215,7 @@ const ReportDetailView = () => {
 
   const activeReport = reports.find((r) => r._id === activeReportId) ?? null;
 
-  const load = () => {
-    setLoading(true);
+  useEffect(() => {
     getSessionById(id)
       .then(({ session: s, reports: rArr }) => {
         setSession(s);
@@ -230,11 +226,7 @@ const ReportDetailView = () => {
         navigate("/dashboard", { replace: true });
       })
       .finally(() => setLoading(false));
-  };
-
-  useEffect(() => {
-    load();
-  }, [id]);
+  }, [id, getSessionById, navigate]);
 
   const handleGenerate = async (resumeFile = null) => {
     setGenModalOpen(false);
@@ -262,18 +254,6 @@ const ReportDetailView = () => {
       return;
     }
     setGenResumeFile(file);
-  };
-
-  const handleGeneratePdf = async () => {
-    if (!activeReport) return;
-    setPdfLoading(true);
-    try {
-      await generatePdf(activeReport._id);
-    } catch {
-      toast.error("Failed to generate PDF");
-    } finally {
-      setPdfLoading(false);
-    }
   };
 
   const handleDelete = async () => {

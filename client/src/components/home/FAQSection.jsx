@@ -15,11 +15,11 @@ export default function FAQSection() {
     },
     {
       q: "What makes the Pro tier better?",
-      a: "The Pro tier unlocks our advanced voice-to-voice interview model, unlimited daily limits, and gives you richer per-question feedback breakdowns rather than only high-level summaries.",
+      a: "The Pro pack adds 1,000 tokens at a lower cost per token than Starter. Both packs use the same tools and session limits.",
     },
     {
       q: "Is my data secure?",
-      a: "Yes. Your session transcripts and uploaded resumes are private and securely stored. We never sell your personal data.",
+      a: "Your interview history is linked to your account. We send relevant content to AI providers to deliver the features you use. See the Privacy Policy for details.",
     },
   ];
 

@@ -22,8 +22,27 @@ export default defineConfig([
         sourceType: 'module',
       },
     },
+    plugins: {
+      jsx: {
+        rules: {
+          'uses-vars': {
+            create(context) {
+              return {
+                JSXOpeningElement({ name }) {
+                  while (name.type === 'JSXMemberExpression') name = name.object
+                  if (name.type === 'JSXIdentifier' && /^[A-Z]/.test(name.name)) {
+                    context.sourceCode.markVariableAsUsed(name.name, name)
+                  }
+                },
+              }
+            },
+          },
+        },
+      },
+    },
     rules: {
-      'no-unused-vars': ['error', { varsIgnorePattern: '^[A-Z_]' }],
+      'jsx/uses-vars': 'error',
+      'no-unused-vars': ['error', { varsIgnorePattern: '^_' }],
     },
   },
 ])

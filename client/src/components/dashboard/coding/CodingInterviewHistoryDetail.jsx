@@ -67,7 +67,7 @@ const CodingInterviewHistoryDetail = ({ interview, onBack }) => {
         </div>
 
         {/* Score */}
-        {interview.status === "completed" && (
+        {interview.status === "completed" && interview.score != null && (
           <div className="bg-white dark:bg-[#121212] border border-gray-200 dark:border-[#2a2a2a] rounded-xl p-4 mb-4 text-center">
             <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Overall Score</p>
             <p className={["text-4xl font-black", scoreColor].join(" ")}>

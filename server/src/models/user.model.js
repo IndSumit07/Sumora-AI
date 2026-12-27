@@ -42,6 +42,9 @@ const userSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    // The balance and each purchase marker change in one atomic document update.
+    creditedOrders: { type: [String], select: false, default: undefined },
+    refundHolds: { type: [String], select: false, default: undefined },
     tokens: {
       type: Number,
       default: 100, // 100 free tokens for new users

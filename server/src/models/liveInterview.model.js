@@ -34,6 +34,7 @@ const liveInterviewSchema = new mongoose.Schema(
     user: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
+      index: true,
       required: true,
     },
     resumeText: { type: String, default: "" },
@@ -64,9 +65,14 @@ const liveInterviewSchema = new mongoose.Schema(
     subject: { type: String, default: "", trim: true, maxlength: 100 },
     topic: { type: String, default: "", trim: true, maxlength: 200 },
     conversation: [conversationTurnSchema],
+    checkpoint: {
+      revision: Number,
+      turns: { type: [new mongoose.Schema({ role: String, text: String }, { _id: false })], default: undefined },
+    },
     feedback: { type: String, default: "" },
     userFeedback: { type: userFeedbackSchema, default: null },
-    score: { type: Number, default: 0, min: 0, max: 100 },
+    completedAt: Date,
+    score: { type: Number, default: null, min: 0, max: 100 },
     status: { type: String, enum: ["active", "completed"], default: "active" },
     difficulty: {
       type: String,

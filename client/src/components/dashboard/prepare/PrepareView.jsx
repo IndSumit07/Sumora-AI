@@ -20,7 +20,6 @@ import {
   Cloud,
   Shield,
   Trash2,
-  Radio,
 } from "lucide-react";
 import toast from "react-hot-toast";
 import { useInterview } from "../../../context/InterviewContext";
@@ -338,7 +337,7 @@ const PrepareCard = ({ interview, active, onClick, onDelete }) => {
             </span>
           )}
           <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${cls}`}>
-            {interview.status === "completed" ? `${interview.score ?? 0} · ` : ""}
+            {interview.status === "completed" && interview.score != null ? `${interview.score} · ` : ""}
             {label}
           </span>
         </div>
@@ -351,7 +350,7 @@ const PrepareCard = ({ interview, active, onClick, onDelete }) => {
 
 const SetupForm = ({ onStarted }) => {
   const { uploadResume, startPrepareInterview } = useInterview();
-  const { user } = useAuth();
+  const { user, setUser } = useAuth();
   const tokensAvailable = user?.tokens || 0;
   const PREPARE_COST = 20;
 
@@ -463,15 +462,17 @@ const SetupForm = ({ onStarted }) => {
     const topicString = allTopics.join(", ");
     setStartLoading(true);
     try {
-      const { interviewId, question, startedAt } = await startPrepareInterview({
+      const { interviewId, question, takeToken, startedAt, tokensLeft } = await startPrepareInterview({
         subject: subjectString,
         topic: topicString,
         resumeText,
         difficulty,
       });
+      if (Number.isFinite(tokensLeft)) setUser(prev => prev && ({ ...prev, tokens: tokensLeft }));
       onStarted({
         interviewId,
         firstQuestion: question,
+        takeToken,
         subject: subjectString,
         topic: topicString,
         difficulty,
@@ -480,7 +481,7 @@ const SetupForm = ({ onStarted }) => {
         resumeText,
       });
     } catch (err) {
-      toast.error(err.response?.data?.message || "Failed to start session.");
+      toast.error(err.response?.data?.message || err.message || "Failed to start session.");
     } finally {
       setStartLoading(false);
       setTokenModalOpen(false);
@@ -955,6 +956,15 @@ export default function PrepareView() {
     setDetailLoading(true);
     try {
       const iv = await getLiveInterviewById(id);
+      if (iv.status === "active") {
+        const turns = iv.checkpoint?.turns || iv.conversation.flatMap(({ question, answer }) =>
+          answer ? [{ role: "agent", text: question }, { role: "user", text: answer }] : []);
+        handleStarted({
+          ...iv, interviewId: iv._id, startedAt: iv.createdAt, restoredTurns: turns,
+          companyProfile: { key: iv.companyKey, name: iv.companyName },
+        });
+        return;
+      }
       setSelectedSession(iv);
     } catch {
       toast.error("Failed to load session.");
@@ -988,6 +998,8 @@ export default function PrepareView() {
 
   const handleStarted = ({
     interviewId: id,
+    takeToken,
+    restoredTurns,
     subject,
     topic,
     difficulty,
@@ -1015,9 +1027,12 @@ Your job is to:
 Start by introducing the topic and asking the first question.`;
 
     setVoiceContext({
-      systemPrompt,
+      systemPrompt: `${systemPrompt}\nUse ${difficulty} difficulty.`,
       context: {
         interviewId: id,
+        takeToken,
+        restoredTurns,
+        difficulty,
         subject,
         topic,
         resumeText,
@@ -1027,6 +1042,7 @@ Start by introducing the topic and asking the first question.`;
     });
 
     setView("new-interview");
+    if (restoredTurns) return;
     // optimistic list entry
     setSessions((prev) => [
       {
@@ -1045,7 +1061,7 @@ Start by introducing the topic and asking the first question.`;
   };
 
   const handleEnd = (fb, sc) => {
-    const finalScore = Number.isFinite(sc) ? sc : 0;
+    const finalScore = Number.isFinite(sc) ? sc : null;
     setSessions((prev) =>
       prev.map((iv) =>
         iv._id === interviewId
@@ -1081,20 +1097,8 @@ Start by introducing the topic and asking the first question.`;
 
   const handleRetry = () => handleNew();
 
-  const handleAnalyze = async () => {
-    if (!interviewId) return;
-    // Switch to detail view and load the completed session
-    setSelectedId(interviewId);
-    setView("detail");
-    setDetailLoading(true);
-    try {
-      const iv = await getLiveInterviewById(interviewId);
-      setSelectedSession(iv);
-    } catch {
-      toast.error("Failed to load session.");
-    } finally {
-      setDetailLoading(false);
-    }
+  const handleAnalyze = () => {
+    if (interviewId) return openSessionDetail(interviewId);
   };
 
   return (

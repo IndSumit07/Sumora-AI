@@ -1,3 +1,6 @@
+import { paymentWebhook } from "./controllers/payment.controller.js";
+import mongoose from "mongoose";
+import { redis } from "./services/redis.service.js";
 import express from "express";
 import cookieParser from "cookie-parser";
 import cors from "cors";
@@ -39,6 +42,10 @@ app.use(
 );
 
 /* ── Body parsing with size limits ── */
+// Signature verification requires the original bytes, before JSON parsing.
+app.post("/api/payment/webhook", express.raw({ type: "application/json", limit: "256kb" }), paymentWebhook);
+app.use(["/api/interview/end", "/api/interview/checkpoint"], express.json({ limit: "512kb" }));
+app.use("/api/interview", express.json({ limit: "96kb" }));
 app.use(express.json({ limit: "16kb" }));
 app.use(express.urlencoded({ extended: false, limit: "16kb" }));
 app.use(cookieParser());
@@ -54,5 +61,22 @@ app.use("/api/feedback", feedbackRouter);
 
 /* ── Health check (used by client to detect cold-start) ── */
 app.get("/api/health", (_req, res) => res.status(200).json({ status: "ok" }));
+
+app.get("/api/ready", (_req, res) => {
+  const ready = mongoose.connection.readyState === 1 && redis.status === "ready";
+  res.status(ready ? 200 : 503).json({ ready });
+});
+
+app.use((error, _req, res, next) => {
+  if (res.headersSent) return next(error);
+  if (error.type === "entity.too.large" || error.code === "LIMIT_FILE_SIZE") {
+    return res.status(413).json({ message: "Request too large." });
+  }
+  if (error.type === "entity.parse.failed" || error.name === "MulterError") {
+    return res.status(400).json({ message: "Invalid request." });
+  }
+  console.error("Request failed", error.name);
+  res.status(500).json({ message: "Request failed. Please try again." });
+});
 
 export default app;

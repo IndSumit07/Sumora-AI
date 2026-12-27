@@ -3,14 +3,42 @@ name: Deploy Backend
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 concurrency:
-  group: deploy-backend
+  group: deploy-backend-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      PUPPETEER_SKIP_DOWNLOAD: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            client/package-lock.json
+            server/package-lock.json
+      - run: npm ci --prefix client
+      - run: npm ci --prefix server
+      - run: npm --prefix client run lint -- --max-warnings 0
+      - run: npm --prefix server test
+      - run: npm --prefix client run build
+        env:
+          VITE_API_URL: http://localhost:3000
+      - name: Check the production client against fixtures
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm --prefix server run test:client
+
   deploy:
+    needs: verify
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
 
@@ -26,7 +54,24 @@ jobs:
             set -e
             cd ~/Sumora-AI
             git fetch origin main
-            git reset --hard origin/main
-            docker compose up -d --build --remove-orphans
-            docker image prune -f
+            git reset --hard ${{ github.sha }}
+            previous=$(docker inspect --format='{{.Image}}' sumora-server 2>/dev/null || true)
+            docker compose build server
+            current=$(docker compose config --images | head -n 1)
+            check_ready() {
+              for attempt in $(seq 1 20); do
+                if docker compose exec -T server node -e "fetch('http://localhost:'+(process.env.PORT||3000)+'/api/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"; then
+                  return 0
+                fi
+                sleep 3
+              done
+              return 1
+            }
+            if ! docker compose up -d --no-build server || ! check_ready; then
+              if [ -n "$previous" ] && [ -n "$current" ]; then
+                docker tag "$previous" "$current"
+                docker compose up -d --no-build --force-recreate server
+              fi
+              exit 1
+            fi
             docker compose ps

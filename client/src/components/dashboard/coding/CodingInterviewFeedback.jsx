@@ -1,6 +1,5 @@
 import {
   ChevronLeft,
-  Star,
   Code2,
   TrendingUp,
   AlertCircle,
@@ -76,10 +75,10 @@ const CodingInterviewFeedback = ({ feedback, score, onBack }) => {
             Overall Score
           </p>
           <p className={["text-5xl font-black", scoreColor].join(" ")}>
-            {safeScore}
+            {feedback?.insufficientData ? "—" : safeScore}
           </p>
           <p className={["text-sm font-bold mt-1", scoreColor].join(" ")}>
-            {scoreLabel}
+            {feedback?.insufficientData ? "No solution submitted" : scoreLabel}
           </p>
         </div>
 
@@ -106,7 +105,7 @@ const CodingInterviewFeedback = ({ feedback, score, onBack }) => {
                   {cat.label}
                 </p>
                 <p className={["text-lg font-bold", color].join(" ")}>
-                  {s}/10
+                  {feedback?.insufficientData ? "—" : `${s}/10`}
                 </p>
               </div>
             );

@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import toast from "react-hot-toast";
 import { useDeepgramVoiceAgent } from "../../../hooks/useDeepgramVoiceAgent";
+import api from "../../../lib/api";
 import { useInterview } from "../../../context/InterviewContext";
 import { LiquidMetalButton } from "../../ui/liquid-metal-button";
 import { EndInterviewModal } from "../../TokenConfirmModal";
@@ -108,12 +109,11 @@ export default function VoiceInterviewAgent({
   const [endModalOpen, setEndModalOpen] = useState(false);
   const [remainingMs, setRemainingMs] = useState(durationMs);
   const autoEndingRef = useRef(false);
+  const timeoutHandled = useRef(false);
 
-  const [transcript, setTranscript] = useState([]);
-  const [currentUserText, setCurrentUserText] = useState("");
-  const [currentAgentText, setCurrentAgentText] = useState("");
+  const [transcript, setTranscript] = useState(context.restoredTurns || []);
   const transcriptEndRef = useRef(null);
-  const transcriptRef = useRef([]);
+  const transcriptRef = useRef(transcript);
   const spacePressIdRef = useRef(0);
 
   const normalizeText = useCallback(
@@ -182,7 +182,6 @@ export default function VoiceInterviewAgent({
         onTranscriptUpdate?.(newMsg);
         return updatedList;
       });
-      setCurrentUserText("");
     },
     [mergeIncrementalText, normalizeText, onTranscriptUpdate],
   );
@@ -219,7 +218,6 @@ export default function VoiceInterviewAgent({
         onTranscriptUpdate?.(newMsg);
         return updatedList;
       });
-      setCurrentAgentText("");
     },
     [mergeIncrementalText, normalizeText, onTranscriptUpdate],
   );
@@ -232,11 +230,9 @@ export default function VoiceInterviewAgent({
   const {
     connect,
     disconnect,
-    sendMessage,
     flushAgentQueues,
     isConnected,
     isLoading,
-    isAgentSpeaking,
     isUserSpeaking,
   } = useDeepgramVoiceAgent({
     onTranscript: handleTranscript,
@@ -283,7 +279,7 @@ export default function VoiceInterviewAgent({
 
   // Auto-connect on mount
   useEffect(() => {
-    connect({
+    if (computeRemainingMs() > 0) connect({
       systemPrompt,
       context: { ...context, interviewId },
     });
@@ -326,6 +322,7 @@ export default function VoiceInterviewAgent({
     };
   }, [
     interviewId,
+    computeRemainingMs,
     connect,
     disconnect,
     context,
@@ -333,6 +330,17 @@ export default function VoiceInterviewAgent({
     startHolding,
     stopHolding,
   ]);
+
+  // Save the last complete snapshot independently of the AI feedback request.
+  useEffect(() => {
+    if (isEnding || !transcript.length) return;
+    const timer = setTimeout(() => {
+      const turns = transcript.map(({ role, text }) => ({ role, text }));
+      api.post("/interview/checkpoint", { interviewId, revision: Date.now(), turns })
+        .catch(() => toast.error("Could not save progress. Keep this tab open.", { id: "checkpoint" }));
+    }, 1500);
+    return () => clearTimeout(timer);
+  }, [interviewId, transcript, isEnding]);
 
   // Auto-scroll to latest message
   useEffect(() => {
@@ -362,9 +370,7 @@ export default function VoiceInterviewAgent({
         }
         onEnd?.(data.feedback, data.score);
       } catch (error) {
-        console.error("Failed to end interview:", error);
-        toast.error("Failed to generate report.");
-        onEnd?.(null, null);
+        toast.error(error.response?.data?.message || "Feedback unavailable. Select End Interview to retry for free.");
       } finally {
         autoEndingRef.current = false;
         setIsEnding(false);
@@ -382,8 +388,9 @@ export default function VoiceInterviewAgent({
   }, [computeRemainingMs]);
 
   useEffect(() => {
-    if (remainingMs > 0) return;
+    if (remainingMs > 0 || timeoutHandled.current) return;
     if (isEnding) return;
+    timeoutHandled.current = true;
     handleEndInterview({ autoEnded: true });
   }, [remainingMs, isEnding, handleEndInterview]);
 
@@ -461,7 +468,7 @@ export default function VoiceInterviewAgent({
           {/* End interview button */}
           <button
             onClick={() => setEndModalOpen(true)}
-            disabled={(!isConnected && !isLoading) || isEnding}
+            disabled={isEnding}
             className="flex items-center justify-center gap-2 h-9 px-4 rounded-xl bg-red-500 text-white text-xs font-semibold hover:bg-red-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex-shrink-0 sm:w-auto w-full"
           >
             {isEnding ? (

@@ -4,6 +4,8 @@
   "description": "",
   "main": "server.js",
   "scripts": {
+    "test": "node --test",
+    "test:client": "node scripts/check-client.js",
     "dev": "nodemon server.js",
     "start": "node server.js",
     "send:reminder-email": "node src/services/sendReminderEmailToAllUsers.js"

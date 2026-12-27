@@ -21,8 +21,6 @@ import AccountModal from "../components/AccountModal";
 import CommandPalette from "../components/CommandPalette";
 import SiteFeedbackModal from "../components/SiteFeedbackModal";
 
-const getInitials = (name) => (name || "SU").slice(0, 2).toUpperCase();
-
 const NAV = [
   { to: "/dashboard", icon: Home, label: "Home", exact: true },
   { to: "/dashboard/prepare", icon: BookOpen, label: "Prepare" },
@@ -44,7 +42,8 @@ const DashboardPage = () => {
     return true;
   });
 
-  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarPath, setSidebarPath] = useState(null);
+  const sidebarOpen = sidebarPath === location.pathname;
   const [showAccount, setShowAccount] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [showFeedback, setShowFeedback] = useState(false);
@@ -70,9 +69,7 @@ const DashboardPage = () => {
     }
   }, [isDark]);
 
-  useEffect(() => {
-    setSidebarOpen(false);
-  }, [location.pathname]);
+  if (sidebarPath && !sidebarOpen) setSidebarPath(null);
 
   const currentPage =
     NAV.find(({ to, exact }) =>
@@ -95,7 +92,7 @@ const DashboardPage = () => {
       <div className="md:hidden fixed top-0 left-0 right-0 h-11 flex items-center justify-between px-3 bg-white dark:bg-[#121212] border-b border-gray-200 dark:border-[#222] z-30">
         <div className="flex items-center gap-2">
           <button
-            onClick={() => setSidebarOpen((o) => !o)}
+            onClick={() => setSidebarPath(sidebarOpen ? null : location.pathname)}
             className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-[#222] transition-colors"
             aria-label="Toggle sidebar"
           >
@@ -140,7 +137,7 @@ const DashboardPage = () => {
       {sidebarOpen && (
         <div
           className="md:hidden fixed inset-0 bg-black/30 z-20"
-          onClick={() => setSidebarOpen(false)}
+          onClick={() => setSidebarPath(null)}
         />
       )}
 
@@ -171,7 +168,7 @@ const DashboardPage = () => {
                 key={to}
                 to={to}
                 title={label}
-                onClick={() => setSidebarOpen(false)}
+                onClick={() => setSidebarPath(null)}
                 className={[
                   "flex flex-col items-center gap-1.5 p-2 rounded-xl transition-colors",
                   active
@@ -281,7 +278,7 @@ const DashboardPage = () => {
       </main>
 
       <AccountModal open={showAccount} onClose={() => setShowAccount(false)} />
-      <CommandPalette open={cmdOpen} onClose={() => setCmdOpen(false)} />
+      {cmdOpen && <CommandPalette open onClose={() => setCmdOpen(false)} />}
       <SiteFeedbackModal
         open={showFeedback}
         onClose={() => setShowFeedback(false)}

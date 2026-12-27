@@ -1,5 +1,5 @@
 import { useState, useRef, useCallback, useEffect } from "react";
-import { API_BASE_URL } from "../lib/api";
+import api, { API_BASE_URL } from "../lib/api";
 
 const DEEPGRAM_AGENT_WS_URL = "wss://agent.deepgram.com/v1/agent/converse";
 
@@ -21,6 +21,7 @@ export function useDeepgramVoiceAgent({
   const contextRef = useRef(null);
   const keepAliveIntervalRef = useRef(null);
   const isConnectingRef = useRef(false);
+  const retryTimer = useRef(null);
   const activeConnectionIdRef = useRef(0);
 
   const playbackContextRef = useRef(null);
@@ -148,7 +149,6 @@ export function useDeepgramVoiceAgent({
         args = fnData.input || fnData.parameters || fnData.arguments || {};
       }
 
-      console.log("[Deepgram] Function call received:", functionName, args);
 
       if (functionName === "get_ai_response") {
         try {
@@ -159,7 +159,7 @@ export function useDeepgramVoiceAgent({
             credentials: "include",
             body: JSON.stringify({
               userMessage: args.user_message || args.userMessage || "",
-              context: contextRef.current || args.context || {},
+              context: { interviewId: contextRef.current?.interviewId },
             }),
           });
 
@@ -168,7 +168,6 @@ export function useDeepgramVoiceAgent({
             data.response ||
             "I didn't understand that. Could you please repeat?";
 
-          console.log("[Deepgram] Function call response:", aiResponse.slice(0, 100));
 
           wsRef.current?.send(
             JSON.stringify({
@@ -196,9 +195,6 @@ export function useDeepgramVoiceAgent({
 
   const handleDeepgramMessage = useCallback(
     (message) => {
-      if (message.type && message.type !== "ConversationText") {
-        console.log("[Deepgram] Message:", message.type, message);
-      }
       switch (message.type) {
         case "UserStartedSpeaking":
           setIsUserSpeaking(true);
@@ -233,7 +229,7 @@ export function useDeepgramVoiceAgent({
         case "ConversationText":
           if (message.role === "user") {
             if (isDuplicateConversationText("user", message.content)) break;
-            console.log("[Deepgram] User transcript:", message.content);
+
             lastUserTranscriptRef.current = message.content;
             // Accumulate transcript fragments so the fallback sends the full message
             const incoming = (message.content || "").trim();
@@ -278,7 +274,7 @@ export function useDeepgramVoiceAgent({
                 fallbackTurnIdRef.current === currentTurnId &&
                 accumulatedTranscriptRef.current
               ) {
-                console.log("[Deepgram] Fallback: calling backend manually (no function call received)");
+
                 fallbackFiredRef.current = true;
                 const transcript = accumulatedTranscriptRef.current.trim();
                 // Don't clear accumulated yet — only clear after successful send
@@ -291,7 +287,7 @@ export function useDeepgramVoiceAgent({
                     credentials: "include",
                     body: JSON.stringify({
                       userMessage: transcript,
-                      context: contextRef.current || {},
+                      context: { interviewId: contextRef.current?.interviewId },
                     }),
                   });
                   if (!response.ok) {
@@ -324,7 +320,7 @@ export function useDeepgramVoiceAgent({
             }, 4000);
           } else if (message.role === "agent" || message.role === "assistant") {
             if (isDuplicateConversationText("agent", message.content)) break;
-            console.log("[Deepgram] Agent text:", message.content.slice(0, 100));
+
             if (window.speakMode !== "normal" && window.isSpacePressed) {
               queuedTextRef.current.push(message.content);
             } else {
@@ -531,6 +527,7 @@ export function useDeepgramVoiceAgent({
   }, []);
 
   const disconnect = useCallback(() => {
+    clearTimeout(retryTimer.current);
     activeConnectionIdRef.current += 1;
     isConnectingRef.current = false;
     if (wsRef.current) {
@@ -541,22 +538,13 @@ export function useDeepgramVoiceAgent({
   }, [cleanup]);
 
   const connect = useCallback(
-    async ({ systemPrompt, context = {} }) => {
+    async function connectSession({ systemPrompt, context = {} }, retry = 0) {
       if (isConnectingRef.current) return;
       if (
         wsRef.current &&
         (wsRef.current.readyState === WebSocket.OPEN ||
           wsRef.current.readyState === WebSocket.CONNECTING)
       ) {
-        return;
-      }
-
-      const apiKey = import.meta.env.VITE_DEEPGRAM_API_KEY;
-      if (!apiKey) {
-        const errorMsg =
-          "Deepgram API key not found. Please add VITE_DEEPGRAM_API_KEY to your .env file.";
-        console.error("[Deepgram Voice]", errorMsg);
-        onError?.(errorMsg);
         return;
       }
 
@@ -577,11 +565,18 @@ export function useDeepgramVoiceAgent({
         greetingMsg = `Hello... and welcome to your coding interview. Today... we will be solving ${diff} level problems in ${lang}. I have presented your first problem on the screen. Please take your time to read it carefully... and feel free to discuss your approach or ask questions. Type your solution in the editor when you are ready... and click Submit.`;
       }
 
+      if (context.restoredTurns?.length) {
+        greetingMsg = "Welcome back. Let's continue your session.";
+
+      }
       let finalPrompt = systemPrompt
         ? systemPrompt +
           "\n\nCRITICAL INSTRUCTION: You are a professional, soft-spoken, feminine AI interviewer. Speak very gently, calmly, and slowly. ALWAYS use short, concise sentences. Use ellipses (...) and commas frequently to mimic natural, human-like pauses in your speech. Never generate long paragraphs. Keep responses conversational and brief. Wait patiently for the candidate to answer. Ask ONE question at a time. Provide interactive feedback (e.g. 'That is a great point...') to their answers. Do NOT use Markdown or any special formatting characters. Never output asterisks (*)."
         : "You are a professional, calm, soft-spoken, and friendly feminine AI interviewer. Speak very slowly, gently, and clearly. ALWAYS use short, concise sentences. Use ellipses (...) and commas frequently to mimic natural, human-like pauses. Keep responses conversational and brief. Never generate long paragraphs. Ask one question at a time and wait for the candidate to answer before moving on. Provide interactive, conversational feedback to their answers. Do NOT use Markdown or any special formatting characters. Never output asterisks (*).";
 
+      if (context.restoredTurns?.length) {
+        finalPrompt += `\nEarlier transcript: ${JSON.stringify(context.restoredTurns.slice(-8))}`;
+      }
       // For coding interviews, force the agent to ALWAYS call our backend function
       // instead of generating its own responses (prevents problem desync)
       if (context?.mode === "coding") {
@@ -590,21 +585,36 @@ export function useDeepgramVoiceAgent({
           "\n\nSPEAKING STYLE FOR CODE REVIEWS: When reviewing submitted code, NEVER read a long analysis all at once. Instead, speak like a real human interviewer: give a brief initial reaction in just 2-3 sentences, then ask ONE specific follow-up question. Wait for the candidate to answer before saying more. Keep each turn short and conversational. Never list scores or sections like Correctness, Time Complexity, etc. in one monologue.";
       }
 
+      const connectionId = ++activeConnectionIdRef.current;
+      const reconnect = () => {
+        if (retry >= 3 || connectionId !== activeConnectionIdRef.current) return;
+        retryTimer.current = setTimeout(() => {
+          if (connectionId === activeConnectionIdRef.current) {
+            void connectSession({ systemPrompt, context }, retry + 1);
+          }
+        }, 1500 * (2 ** retry));
+      };
       try {
         isConnectingRef.current = true;
         setIsLoading(true);
         contextRef.current = context;
-        const connectionId = activeConnectionIdRef.current + 1;
-        activeConnectionIdRef.current = connectionId;
 
         // Request microphone access
         const stream = await navigator.mediaDevices.getUserMedia({
           audio: true,
         });
+        if (connectionId !== activeConnectionIdRef.current) {
+          stream.getTracks().forEach(track => track.stop());
+          return;
+        }
         mediaStreamRef.current = stream;
+        const token = context.takeToken?.() || (await api.post("/interview/voice-token", {
+          interviewId: context.interviewId, mode: context.mode,
+        })).data.token;
+        if (connectionId !== activeConnectionIdRef.current) return;
 
         // Create WebSocket connection for Voice Agent
-        const ws = new WebSocket(DEEPGRAM_AGENT_WS_URL, ["token", apiKey]);
+        const ws = new WebSocket(DEEPGRAM_AGENT_WS_URL, ["bearer", token]);
         wsRef.current = ws;
 
         ws.onopen = () => {
@@ -730,9 +740,12 @@ export function useDeepgramVoiceAgent({
           setIsLoading(false);
           isConnectingRef.current = false;
           cleanup();
+          reconnect();
         };
       } catch (err) {
-        console.error("[Deepgram Voice Agent] Setup error:", err);
+        if (connectionId !== activeConnectionIdRef.current) return;
+        cleanup();
+        if (err.name !== "NotAllowedError") reconnect();
         onError?.(err.message || "Failed to start voice agent");
         setIsLoading(false);
         isConnectingRef.current = false;
@@ -744,7 +757,6 @@ export function useDeepgramVoiceAgent({
       playAudioChunk,
       startAudioStreaming,
       cleanup,
-      onAgentMessage,
     ],
   );
 

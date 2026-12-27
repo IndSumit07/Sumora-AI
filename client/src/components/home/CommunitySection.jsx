@@ -1,4 +1,3 @@
-import { DiscordIcon } from "./SocialIcons";
 
 const TestimonialCard = ({ avatar, handle, text, bgIcon }) => (
   <div className="bg-white dark:bg-[#161616] border border-gray-200 dark:border-white/5 p-5 rounded-2xl flex flex-col gap-3 text-left break-inside-avoid hover:border-gray-300 dark:hover:border-white/10 transition-colors">

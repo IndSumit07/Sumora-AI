@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Activity,
   BarChart2,
@@ -11,14 +11,9 @@ import {
   Sparkles,
   TrendingUp,
 } from "lucide-react";
-import { useInterview } from "../../../context/InterviewContext";
+import api from "../../../lib/api";
 
 const REFRESH_SECONDS = 120;
-
-const avg = (values) => {
-  if (!values.length) return 0;
-  return Math.round(values.reduce((sum, n) => sum + n, 0) / values.length);
-};
 
 const formatDate = (value) =>
   new Date(value).toLocaleDateString("en-US", {
@@ -27,15 +22,7 @@ const formatDate = (value) =>
     year: "numeric",
   });
 
-const percent = (value, total) => {
-  if (!total) return 0;
-  return Math.round((value / total) * 100);
-};
-
-const max = (values) => {
-  if (!values.length) return 0;
-  return Math.max(...values);
-};
+const percent = (score) => score == null ? "—" : `${score}%`;
 
 const formatCountdown = (secondsLeft) => {
   const mm = String(Math.floor(secondsLeft / 60)).padStart(2, "0");
@@ -53,12 +40,12 @@ const ProgressRow = ({ label, value }) => (
   <div className="space-y-1.5">
     <div className="flex items-center justify-between text-xs">
       <span className="text-gray-500 dark:text-gray-400">{label}</span>
-      <span className={`font-semibold ${scoreTone(value)}`}>{value}%</span>
+      <span className={`font-semibold ${scoreTone(value)}`}>{percent(value)}</span>
     </div>
     <div className="h-2 w-full rounded-full bg-gray-100 dark:bg-[#252525] overflow-hidden">
       <div
         className="h-full rounded-full bg-[#ea580c]"
-        style={{ width: `${Math.max(4, value)}%` }}
+        style={{ width: `${value ?? 0}%` }}
       />
     </div>
   </div>
@@ -111,8 +98,8 @@ const FeatureSummaryCard = ({ title, avgValue, maxValue, total, icon, color = "#
       </div>
       <div className="grid grid-cols-3 gap-2 text-center relative z-10">
         {[
-          { label: "Avg", val: `${avgValue}%`, tone: scoreTone(avgValue) },
-          { label: "Max", val: `${maxValue}%`, tone: scoreTone(maxValue) },
+          { label: "Avg", val: percent(avgValue), tone: scoreTone(avgValue) },
+          { label: "Max", val: percent(maxValue), tone: scoreTone(maxValue) },
           { label: "Total", val: total, tone: "text-gray-900 dark:text-white" },
         ].map(({ label, val, tone }) => (
           <div key={label} className="rounded-xl py-2" style={{ background: `${color}08` }}>
@@ -126,50 +113,25 @@ const FeatureSummaryCard = ({ title, avgValue, maxValue, total, icon, color = "#
 };
 
 const StatsView = () => {
-  const { getAllLiveInterviews, getAllReports } = useInterview();
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
+  const [model, setModel] = useState(null);
   const [error, setError] = useState("");
-  const [liveInterviews, setLiveInterviews] = useState([]);
-  const [reports, setReports] = useState([]);
   const [secondsToRefresh, setSecondsToRefresh] = useState(REFRESH_SECONDS);
   const [lastUpdated, setLastUpdated] = useState(null);
   const isRefreshLocked = secondsToRefresh > 0;
-
-  const fetchStats = useCallback(
-    async (silent = false) => {
-      if (silent) {
-        setRefreshing(true);
-      } else {
-        setLoading(true);
-      }
-
-      setError("");
-      try {
-        const [live, reportList] = await Promise.all([
-          getAllLiveInterviews(),
-          getAllReports(),
-        ]);
-        setLiveInterviews(Array.isArray(live) ? live : []);
-        setReports(Array.isArray(reportList) ? reportList : []);
-        setSecondsToRefresh(REFRESH_SECONDS);
-        setLastUpdated(new Date());
-      } catch (e) {
-        setError(e?.response?.data?.message || "Failed to load stats.");
-      } finally {
-        if (silent) {
-          setRefreshing(false);
-        } else {
-          setLoading(false);
-        }
-      }
-    },
-    [getAllLiveInterviews, getAllReports],
-  );
-
   useEffect(() => {
-    fetchStats(false);
-  }, [fetchStats]);
+    if (isRefreshLocked && model) return;
+    const controller = new AbortController();
+    api.get("/interview/stats", { signal: controller.signal })
+      .then(({ data }) => {
+        setModel(data);
+        setLastUpdated(new Date());
+        setSecondsToRefresh(REFRESH_SECONDS);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setError("Failed to load stats.");
+      });
+    return () => controller.abort();
+  }, [isRefreshLocked, model]);
 
   useEffect(() => {
     const tick = setInterval(() => {
@@ -182,103 +144,7 @@ const StatsView = () => {
     return () => clearInterval(tick);
   }, []);
 
-  const model = useMemo(() => {
-    const completedLive = liveInterviews.filter(
-      (item) => item.status === "completed",
-    );
-    const completedJob = completedLive.filter((item) => item.mode === "job");
-    const completedPrepare = completedLive.filter(
-      (item) => item.mode === "prepare",
-    );
-
-    const interviewScores = completedJob.map((item) => item.score || 0);
-    const prepareScores = completedPrepare.map((item) => item.score || 0);
-    const reportScores = reports.map((item) => item.matchScore || 0);
-
-    const allScoreSignals = [
-      ...interviewScores,
-      ...prepareScores,
-      ...reportScores,
-    ];
-
-    const now = Date.now();
-    const days7 = 7 * 24 * 60 * 60 * 1000;
-    const days30 = 30 * 24 * 60 * 60 * 1000;
-
-    const activityItems = [
-      ...liveInterviews.map((item) => ({
-        id: `live-${item._id}`,
-        type: item.mode === "prepare" ? "Prepare" : "Interview",
-        title:
-          item.mode === "prepare"
-            ? item.topic || item.subject || "Prepare session"
-            : item.role || "Interview session",
-        status: item.status === "completed" ? "Completed" : "In Progress",
-        score: item.status === "completed" ? item.score || 0 : null,
-        createdAt: item.createdAt,
-      })),
-      ...reports.map((item) => ({
-        id: `report-${item._id}`,
-        type: "Analysis",
-        title: item.title || item.role || "Resume analysis",
-        status: "Generated",
-        score: item.matchScore || 0,
-        createdAt: item.createdAt,
-      })),
-    ].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
-
-    const topPrepareSubjects = completedPrepare.reduce((acc, item) => {
-      const key = item.subject || "General";
-      acc[key] = (acc[key] || 0) + 1;
-      return acc;
-    }, {});
-
-    const topSubject = Object.entries(topPrepareSubjects).sort(
-      (a, b) => b[1] - a[1],
-    )[0];
-
-    const weekActivity = activityItems.filter(
-      (item) => now - new Date(item.createdAt).getTime() <= days7,
-    ).length;
-
-    const monthActivity = activityItems.filter(
-      (item) => now - new Date(item.createdAt).getTime() <= days30,
-    ).length;
-
-    return {
-      totals: {
-        interviewDone: completedJob.length,
-        prepareDone: completedPrepare.length,
-        analysisDone: reports.length,
-        logs: activityItems.length,
-        interviewAll: liveInterviews.filter((item) => item.mode === "job")
-          .length,
-        prepareAll: liveInterviews.filter((item) => item.mode === "prepare")
-          .length,
-      },
-      averages: {
-        interview: avg(interviewScores),
-        prepare: avg(prepareScores),
-        analysis: avg(reportScores),
-        overall: avg(allScoreSignals),
-      },
-      maxScores: {
-        interview: max(interviewScores),
-        prepare: max(prepareScores),
-        analysis: max(reportScores),
-        overall: max(allScoreSignals),
-      },
-      completionRate: percent(completedLive.length, liveInterviews.length),
-      weekActivity,
-      monthActivity,
-      topSubject: topSubject
-        ? `${topSubject[0]} (${topSubject[1]})`
-        : "No prepare sessions yet",
-      recentLogs: activityItems.slice(0, 20),
-    };
-  }, [liveInterviews, reports]);
-
-  if (loading) {
+  if (!model && !error) {
     return (
       <div className="h-full flex items-center justify-center px-6">
         <div className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
@@ -322,8 +188,8 @@ const StatsView = () => {
               </p>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-2">
                 {isRefreshLocked
-                  ? `Refresh unlocks in ${formatCountdown(secondsToRefresh)}`
-                  : "Refresh unlocked. You can fetch fresh stats now."}
+                  ? `Auto-refresh in ${formatCountdown(secondsToRefresh)}`
+                  : "Refreshing stats…"}
                 {lastUpdated
                   ? ` • Last updated ${lastUpdated.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
                   : ""}
@@ -332,12 +198,12 @@ const StatsView = () => {
             <div className="flex items-start gap-3">
               <div className="rounded-2xl border border-gray-200 dark:border-[#2a2a2a] bg-white/80 dark:bg-[#161616]/80 px-4 py-3 min-w-[150px]">
                 <p className="text-[11px] text-gray-500 dark:text-gray-400 inline-flex items-center gap-1.5">
-                  <Gauge size={12} /> Overall average
+                  <Gauge size={12} /> Practice average
                 </p>
                 <p
                   className={`text-2xl font-bold ${scoreTone(model.averages.overall)}`}
                 >
-                  {model.averages.overall}%
+                  {percent(model.averages.overall)}
                 </p>
               </div>
             </div>
@@ -399,8 +265,8 @@ const StatsView = () => {
                 value={model.averages.analysis}
               />
               <ProgressRow
-                label="Overall average"
-                value={model.averages.overall}
+                label="Coding average"
+                value={model.averages.coding}
               />
             </div>
 
@@ -434,10 +300,10 @@ const StatsView = () => {
                   color="#0ea5e9"
                 />
                 <FeatureSummaryCard
-                  title="Overall"
-                  avgValue={model.averages.overall}
-                  maxValue={model.maxScores.overall}
-                  total={model.totals.logs}
+                  title="Coding"
+                  avgValue={model.averages.coding}
+                  maxValue={model.maxScores.coding}
+                  total={model.totals.codingAll}
                   icon={TrendingUp}
                   color="#10b981"
                 />

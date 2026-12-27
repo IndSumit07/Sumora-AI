@@ -457,7 +457,7 @@ Reply with ONLY valid JSON — no markdown fences, no extra text.
   const parsed = parseModelJson(raw);
 
   if (!parsed) {
-    console.warn("Model returned non-JSON analysis. Raw response:", raw);
+    console.warn("Model returned non-JSON analysis.");
     return {
       why: "The analysis system was unable to parse the model's reason.",
       structure: [],
@@ -570,16 +570,8 @@ Respond with ONLY valid JSON — no markdown, no code fences, no extra text befo
 
   const parsed = parseModelJson(raw);
 
-  if (!parsed) {
-    console.warn("Model returned non-JSON feedback. Raw response:", raw);
-    return {
-      technicalScore: 0,
-      communicationScore: 0,
-      strengths: ["Attempted the interview"],
-      weaknesses: ["The AI failed to generate structured feedback"],
-      improvements: ["Check the raw answer logs if you need details"],
-      questionBreakdown: [],
-    };
+  if (!Number.isFinite(parsed?.technicalScore) || !Number.isFinite(parsed?.communicationScore)) {
+    throw new Error("Could not grade this attempt. Please retry.");
   }
 
   const questionBreakdown = Array.isArray(parsed.questionBreakdown)

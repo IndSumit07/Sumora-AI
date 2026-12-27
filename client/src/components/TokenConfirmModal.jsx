@@ -1,5 +1,5 @@
 import { Loader2, Zap, AlertTriangle, PhoneOff, Mic, Sparkles } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 
 // ── Shared backdrop + card wrapper ─────────────────────────────────────────────
 

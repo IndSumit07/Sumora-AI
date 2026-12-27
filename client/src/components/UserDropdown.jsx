@@ -3,44 +3,6 @@ import { LogOut, Settings, Zap } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { Link } from "react-router-dom";
 
-/**
- * UserDropdown
- *
- * Props:
- *  onManageAccount — () => void
- *  compact         — avatar + chevron pill (mobile top bar)
- *  sidebar         — plain round avatar button (slim sidebar)
- *  dropUp          — menu opens upward
- */
-const UserDropdown = ({
-  onManageAccount,
-  compact = false,
-  sidebar = false,
-  dropUp = false,
-}) => {
-  const { user, logout } = useAuth();
-  const [open, setOpen] = useState(false);
-  const dropdownRef = useRef(null);
-
-  useEffect(() => {
-    const handleClickOutside = (event) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
-        setOpen(false);
-      }
-    };
-    if (open) document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, [open]);
-
-  const handleLogout = async () => {
-    setOpen(false);
-    await logout();
-  };
-
-  if (!user) return null;
-
-  const initials = (user.username || "SU").slice(0, 2).toUpperCase();
-
 /* ── Shared dropdown panel ──────────────────────────────────────── */
 const Panel = ({ dropUp, sidebar, user, initials, onManageAccount, onLogout, setOpen }) => (
   <div
@@ -110,6 +72,44 @@ const Panel = ({ dropUp, sidebar, user, initials, onManageAccount, onLogout, set
     </div>
   </div>
 );
+
+/**
+ * UserDropdown
+ *
+ * Props:
+ *  onManageAccount — () => void
+ *  compact         — avatar + chevron pill (mobile top bar)
+ *  sidebar         — plain round avatar button (slim sidebar)
+ *  dropUp          — menu opens upward
+ */
+const UserDropdown = ({
+  onManageAccount,
+  compact = false,
+  sidebar = false,
+  dropUp = false,
+}) => {
+  const { user, logout } = useAuth();
+  const [open, setOpen] = useState(false);
+  const dropdownRef = useRef(null);
+
+  useEffect(() => {
+    const handleClickOutside = (event) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
+        setOpen(false);
+      }
+    };
+    if (open) document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, [open]);
+
+  const handleLogout = async () => {
+    setOpen(false);
+    await logout();
+  };
+
+  if (!user) return null;
+
+  const initials = (user.username || "SU").slice(0, 2).toUpperCase();
 
   /* ── Sidebar: plain round avatar ────────────────────────────────── */
   if (sidebar) {

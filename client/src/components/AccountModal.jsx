@@ -13,7 +13,6 @@ const AccountModal = ({ open, onClose }) => {
     changePassword,
     setPassword,
     deleteAccount,
-    logout,
   } = useAuth();
 
   const [username, setUsername] = useState(user?.username || "");

@@ -1,10 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import Editor from "@monaco-editor/react";
 import {
   Plus,
   Code2,
   Loader2,
-  X,
   Calendar,
   ChevronLeft,
   ChevronRight,
@@ -14,17 +13,11 @@ import {
   MessageSquare,
   Terminal,
   Clock,
-  Star,
-  CheckCircle2,
   ArrowRight,
-  LayoutGrid,
-  List,
   Settings,
   Languages,
   AlertTriangle,
   Mic,
-  PhoneOff,
-  Radio,
   Volume2,
 } from "lucide-react";
 import toast from "react-hot-toast";
@@ -168,7 +161,7 @@ const DIFFICULTIES = [
 // ── Main component ──────────────────────────────────────────────────────────────
 
 const CodingInterviewView = () => {
-  const { user } = useAuth();
+  const { user, setUser } = useAuth();
   const {
     startCodingInterview,
     submitCode,
@@ -211,7 +204,6 @@ const CodingInterviewView = () => {
   const spacePressIdRef = useRef(0);
 
   const chatEndRef = useRef(null);
-  const timerRef = useRef(null);
 
   // ── Load history ────────────────────────────────────────────────────────────
 
@@ -234,22 +226,6 @@ const CodingInterviewView = () => {
 
   // ── Timer ───────────────────────────────────────────────────────────────────
 
-  useEffect(() => {
-    if (view === "active" && timeLeft > 0) {
-      timerRef.current = setInterval(() => {
-        setTimeLeft((t) => {
-          if (t <= 1) {
-            clearInterval(timerRef.current);
-            handleEndInterview();
-            return 0;
-          }
-          return t - 1;
-        });
-      }, 1000);
-    }
-    return () => clearInterval(timerRef.current);
-  }, [view, timeLeft]);
-
   const formatTime = (seconds) => {
     const m = Math.floor(seconds / 60);
     const s = seconds % 60;
@@ -259,10 +235,10 @@ const CodingInterviewView = () => {
   // ── Service exit guard ──────────────────────────────────────────────────────
 
   const isServiceActive = view === "active";
-  const { showExitConfirm, setShowExitConfirm } =
-    useServiceExitGuard(isServiceActive, async () => {
-      await handleEndInterview();
-    });
+  const { isOpen, isConfirming, confirmExit, cancelExit } = useServiceExitGuard({
+    when: isServiceActive,
+    onConfirmExit: () => handleEndInterview(),
+  });
 
   // ── Start interview ─────────────────────────────────────────────────────────
 
@@ -283,6 +259,7 @@ const CodingInterviewView = () => {
         language: selectedLanguage,
       });
 
+      if (Number.isFinite(data.tokensLeft)) setUser(prev => prev && ({ ...prev, tokens: data.tokensLeft }));
       setActiveInterview(data);
       setProblemStatement(data.problemStatement || "");
       setExamples(data.examples || "");
@@ -419,7 +396,7 @@ const CodingInterviewView = () => {
       disconnectVoice();
       const data = await endCodingInterview(activeInterview.interviewId);
       setFeedback(data.feedback);
-      setScore(data.score || 0);
+      setScore(data.score ?? null);
       setActiveInterview(null);
       setView("feedback");
       toast.success("Interview completed!");
@@ -429,6 +406,16 @@ const CodingInterviewView = () => {
       setLoading(false);
     }
   };
+
+  const finishOnTimeout = useEffectEvent(() => { void handleEndInterview(); });
+  useEffect(() => {
+    if (view !== "active" || timeLeft <= 0) return;
+    const timer = setTimeout(() => {
+      setTimeLeft(timeLeft - 1);
+      if (timeLeft === 1) finishOnTimeout();
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [view, timeLeft]);
 
   // ── Delete ────────────────────────────────────────────────────────────────────
 
@@ -1128,12 +1115,14 @@ const CodingInterviewView = () => {
         </div>
 
         <ServiceExitConfirmModal
-          open={showExitConfirm}
-          onClose={() => setShowExitConfirm(false)}
-          onConfirm={async () => {
-            setShowExitConfirm(false);
-            await handleEndInterview();
-          }}
+          open={isOpen}
+          title="End interview?"
+          description="Leaving now will end your coding session."
+          confirmLabel="End Interview"
+          cancelLabel="Continue Interview"
+          confirming={isConfirming}
+          onCancel={cancelExit}
+          onConfirm={confirmExit}
         />
 
         <EndInterviewModal

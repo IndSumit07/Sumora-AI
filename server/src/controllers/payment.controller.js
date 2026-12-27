@@ -1,5 +1,5 @@
 import Razorpay from "razorpay";
-import crypto from "crypto";
+import { validSignature, settlePayment, finishRefund } from "../services/payments.js";
 import User from "../models/user.model.js";
 import Transaction from "../models/transaction.model.js";
 import PRICING_PLANS from "../configs/pricing.json" with { type: "json" };
@@ -7,7 +7,6 @@ import { CONFIG } from "../configs/app.config.js";
 import {
   cacheGet,
   cacheSet,
-  cacheDel,
   CACHE_KEYS,
   CACHE_TTL,
   invalidateUserCache,
@@ -79,7 +78,7 @@ export const createOrder = async (req, res) => {
     const { planId } = req.body;
     const userId = req.user.id;
 
-    if (!planId || !TOKEN_PLANS[planId]) {
+    if (typeof planId !== "string" || !Object.hasOwn(TOKEN_PLANS, planId)) {
       return res
         .status(400)
         .json({ success: false, message: "Invalid plan selected" });
@@ -138,191 +137,89 @@ export const createOrder = async (req, res) => {
   }
 };
 
-/**
- * Verifies Razorpay payment signature and updates user tokens
- */
-export const verifyPayment = async (req, res) => {
-  try {
-    const paymentGateway = getRazorpayClient();
-    if (!paymentGateway.ok) {
-      return res.status(503).json({
-        success: false,
-        message: paymentGateway.message,
-      });
-    }
+const store = { User, Transaction, invalidate: invalidateUserCache };
 
-    const { razorpay_order_id, razorpay_payment_id, razorpay_signature } =
-      req.body;
-    const userId = req.user.id;
-
-    if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
-      return res
-        .status(400)
-        .json({ success: false, message: "Missing Razorpay details." });
-    }
-
-    const transaction = await Transaction.findOne({
-      razorpay_order_id,
-      user: userId,
-    });
-
-    if (!transaction) {
-      return res
-        .status(404)
-        .json({ success: false, message: "Transaction not found." });
-    }
-
-    if (transaction.status === "success") {
-      return res
-        .status(400)
-        .json({ success: false, message: "Payment already verified." });
-    }
-
-    // Checking signature
-    const hmac = crypto.createHmac("sha256", paymentGateway.keySecret);
-    hmac.update(razorpay_order_id + "|" + razorpay_payment_id);
-    const generatedSignature = hmac.digest("hex");
-
-    if (generatedSignature !== razorpay_signature) {
-      transaction.status = "failed";
-      await transaction.save();
-      return res
-        .status(400)
-        .json({ success: false, message: "Invalid payment signature." });
-    }
-
-    // Update Transaction success
-    transaction.status = "success";
-    transaction.razorpay_payment_id = razorpay_payment_id;
-    transaction.razorpay_signature = razorpay_signature;
-    await transaction.save();
-
-    // Increment user tokens
-    const user = await User.findById(userId);
-    user.tokens = (user.tokens || 0) + transaction.tokensAdded;
-    await user.save();
-
-    // Invalidate user token cache
-    await invalidateUserCache(userId);
-
-    res.status(200).json({
-      success: true,
-      message: "Payment verified, tokens added successfully!",
-      tokens: user.tokens,
-    });
-  } catch (error) {
-    console.error("Verify Payment Error:", error);
-    res
-      .status(500)
-      .json({ success: false, message: "Server error verifying payment." });
+export async function verifyPayment(req, res) {
+  const gateway = getRazorpayClient();
+  if (!gateway.ok) return res.status(503).json({ message: gateway.message });
+  const { razorpay_order_id: order, razorpay_payment_id: id, razorpay_signature: signature } = req.body;
+  if (typeof order !== "string" || typeof id !== "string" ||
+      !validSignature(`${order}|${id}`, signature, gateway.keySecret)) {
+    return res.status(400).json({ message: "Invalid payment confirmation." });
   }
-};
-
-/**
- * Request refund if within 1 minute of successful transaction
- */
-export const requestRefund = async (req, res) => {
   try {
-    const paymentGateway = getRazorpayClient();
-    if (!paymentGateway.ok) {
-      return res.status(503).json({
-        success: false,
-        message: paymentGateway.message,
-      });
-    }
-
-    const { transactionId } = req.body; // Mongoose Transaction ObjectId
-    const userId = req.user.id;
-
-    const transaction = await Transaction.findOne({
-      _id: transactionId,
-      user: userId,
-      status: "success",
-    });
-
-    if (!transaction) {
-      return res.status(404).json({
-        success: false,
-        message: "Valid successful transaction not found.",
-      });
-    }
-
-    // Check if within refund window
-    const transactionTime = new Date(transaction.updatedAt).getTime();
-    const currentTime = Date.now();
-    const refundWindowMs = CONFIG.payments.REFUND_WINDOW_MS;
-
-    if (currentTime - transactionTime > refundWindowMs) {
-      return res.status(400).json({
-        success: false,
-        message: "Refunds are only allowed within 1 minute of purchase.",
-      });
-    }
-
-    // Check if user still has the tokens (to prevent free-riding)
-    // They shouldn't have spent the tokens yet
-    const user = await User.findById(userId);
-    if ((user.tokens || 0) < transaction.tokensAdded) {
-      return res.status(400).json({
-        success: false,
-        message: "Insufficient tokens for refund. Tokens already consumed.",
-      });
-    }
-
-    // Initiate Razorpay Refund
-    try {
-      const refund = await paymentGateway.client.payments.refund(
-        transaction.razorpay_payment_id,
-        {
-          amount: transaction.amount * CONFIG.payments.PAISE_MULTIPLIER,
-          speed: "normal",
-          notes: {
-            reason: "User requested refund inside 1 minute window",
-          },
-        },
-      );
-
-      if (!refund) {
-        return res.status(500).json({
-          success: false,
-          message: "Failed to initiate refund with payment gateway.",
-        });
-      }
-
-      // Update Transaction
-      transaction.status = "refunded";
-      transaction.refund_id = refund.id;
-      await transaction.save();
-
-      // Deduct tokens
-      user.tokens -= transaction.tokensAdded;
-      await user.save();
-
-      // Invalidate user token cache
-      await invalidateUserCache(userId);
-
-      res.status(200).json({
-        success: true,
-        message: "Refund processed successfully. Tokens have been removed.",
-        tokens: user.tokens,
-      });
-    } catch (razorpayError) {
-      console.error("Razorpay Refund Error:", razorpayError);
-      return res.status(500).json({
-        success: false,
-        message:
-          razorpayError?.error?.description ||
-          "Gateway error while processing refund.",
-      });
-    }
-  } catch (error) {
-    console.error("Refund Error:", error);
-    res.status(500).json({
-      success: false,
-      message: error?.error?.description || "Server error processing refund.",
-    });
+    const payment = await gateway.client.payments.fetch(id);
+    const user = payment.order_id === order && payment.id === id &&
+      await settlePayment(store, payment, req.user.id);
+    if (!user) return res.status(409).json({ message: "Payment not confirmed yet. Check billing shortly." });
+    res.json({ success: true, tokens: user.tokens, message: "Payment verified." });
+  } catch {
+    res.status(503).json({ message: "Payment confirmation unavailable. Check billing shortly." });
   }
-};
+}
+
+export async function paymentWebhook(req, res) {
+  const secret = process.env.RAZORPAY_WEBHOOK_SECRET;
+  if (!secret) return res.sendStatus(503);
+  if (!Buffer.isBuffer(req.body) || !validSignature(req.body, req.get("x-razorpay-signature"), secret)) {
+    return res.sendStatus(400);
+  }
+  let event;
+  try { event = JSON.parse(req.body.toString("utf8")); } catch { return res.sendStatus(400); }
+  if (["payment.captured", "order.paid"].includes(event.event)) {
+    const payment = event.payload?.payment?.entity;
+    if (!payment?.order_id) return res.sendStatus(400);
+    await settlePayment(store, payment);
+  } else if (["refund.processed", "refund.failed"].includes(event.event)) {
+    const refund = event.payload?.refund?.entity;
+    if (!refund?.payment_id) return res.sendStatus(400);
+    const tx = await Transaction.findOne({ razorpay_payment_id: refund.payment_id, status: "refunding" });
+    if (tx && (!tx.refund_id || tx.refund_id === refund.id)) await finishRefund(store, tx, refund);
+  }
+  res.sendStatus(200);
+}
+
+export async function requestRefund(req, res) {
+  const gateway = getRazorpayClient();
+  if (!gateway.ok) return res.status(503).json({ message: gateway.message });
+  const { transactionId } = req.body;
+  if (typeof transactionId !== "string" || !/^[a-f0-9]{24}$/i.test(transactionId)) {
+    return res.status(400).json({ message: "Invalid transaction." });
+  }
+  const tx = await Transaction.findOneAndUpdate({
+    _id: transactionId, user: req.user.id, status: "success",
+    updatedAt: { $gte: new Date(Date.now() - CONFIG.payments.REFUND_WINDOW_MS) },
+  }, { $set: { status: "refunding" }, $unset: { refund_id: 1 } }, { timestamps: false, new: true });
+  if (!tx) return res.status(409).json({ message: "Refund unavailable or outside the one-minute window." });
+
+  const pending = { _id: tx._id, status: "refunding" };
+  const user = await User.findOneAndUpdate({
+    _id: tx.user, tokens: { $gte: tx.tokensAdded }, refundHolds: { $ne: tx.razorpay_order_id },
+  }, {
+    $inc: { tokens: -tx.tokensAdded }, $addToSet: { refundHolds: tx.razorpay_order_id },
+  }, { new: true });
+  if (!user) {
+    await Transaction.updateOne(pending, { status: "success" }, { timestamps: false });
+    return res.status(400).json({ message: "Insufficient tokens for refund." });
+  }
+  await invalidateUserCache(tx.user);
+  const amount = tx.amount * CONFIG.payments.PAISE_MULTIPLIER;
+  let refund;
+  try {
+    refund = await gateway.client.payments.refund(tx.razorpay_payment_id, { amount, speed: "normal" });
+  } catch (error) {
+    // A timeout is ambiguous. Keep the hold until the provider confirms the outcome.
+    if (error.statusCode === 400) {
+      await finishRefund(store, tx, { status: "failed", payment_id: tx.razorpay_payment_id, amount });
+      return res.status(400).json({ message: "Refund declined. Tokens restored." });
+    }
+    return res.status(503).json({ message: "Refund awaiting confirmation. Check billing shortly." });
+  }
+  await Transaction.updateOne(pending, { refund_id: refund.id }, { timestamps: false });
+  await finishRefund(store, tx, refund);
+  if (refund.status === "failed") return res.status(409).json({ message: "Refund failed. Tokens restored." });
+  res.json({ success: true, tokens: user.tokens, message: "Refund requested." });
+}
 
 /**
  * Get User's Current Token Balance & History
@@ -336,7 +233,7 @@ export const getUserTokens = async (req, res) => {
 
     if (!result) {
       const user = await User.findById(userId).select("tokens");
-      const transactions = await Transaction.find({ user: userId }).sort({
+      const transactions = await Transaction.find({ user: userId }).select("-razorpay_signature").sort({
         createdAt: -1,
       });
 

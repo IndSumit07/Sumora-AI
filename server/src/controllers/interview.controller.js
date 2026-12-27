@@ -1,5 +1,6 @@
+import { charge } from "../services/balance.js";
 import mongoose from "mongoose";
-import { PDFParse } from "pdf-parse";
+import { resumeSource } from "../services/resume.js";
 import InterviewReport from "../models/interviewReport.model.js";
 import User from "../models/user.model.js";
 import {
@@ -10,7 +11,6 @@ import { CONFIG, parsePagination } from "../configs/app.config.js";
 import {
   cacheGet,
   cacheSet,
-  cacheDel,
   cacheDelPattern,
   CACHE_KEYS,
   CACHE_TTL,
@@ -20,7 +20,7 @@ import crypto from "crypto";
 
 /**
  * POST /api/interview/
- * Multipart form: { role?, jobDescription, selfDescription? } + optional file "resume" (PDF).
+ * Multipart form: { role?, jobDescription, selfDescription? } + resumeText or file "resume" (PDF).
  * Resume text is extracted and passed to Gemini — NOT stored anywhere.
  */
 export async function generateInterViewReportController(req, res) {
@@ -37,16 +37,8 @@ export async function generateInterViewReportController(req, res) {
         .json({ message: "Insufficient tokens. Please purchase more." });
     }
 
-    let resumeText = "";
-    if (req.file) {
-      try {
-        const parser = new PDFParse({ data: req.file.buffer });
-        const result = await parser.getText();
-        resumeText = (result.text || "").trim().slice(0, CONFIG.limits.RESUME_TEXT_MAX);
-      } catch (parseErr) {
-        console.warn("PDF text extraction failed:", parseErr.message);
-      }
-    }
+    const resumeText = await resumeSource(req, res);
+    if (!resumeText) return;
 
     // Build cache key from inputs for deterministic AI responses
     const cacheHash = crypto
@@ -54,7 +46,7 @@ export async function generateInterViewReportController(req, res) {
       .update(`${resumeText}:${selfDescription.trim()}:${jobDescription.trim()}`)
       .digest("hex")
       .slice(0, 32);
-    const aiCacheKey = CACHE_KEYS.aiReport(cacheHash);
+    const aiCacheKey = CACHE_KEYS.aiReport(req.user.id, cacheHash);
 
     let report = await cacheGet(aiCacheKey);
 
@@ -76,8 +68,9 @@ export async function generateInterViewReportController(req, res) {
     });
 
     // Deduct tokens
-    user.tokens -= CONFIG.tokens.REPORT_GENERATION;
-    await user.save();
+    if (!await charge(user, CONFIG.tokens.REPORT_GENERATION, interviewReport)) {
+      return res.status(402).json({ message: "Insufficient tokens." });
+    }
 
     // Invalidate user's report list cache
     await cacheDelPattern(`reports:list:${req.user.id}:*`);
@@ -105,19 +98,8 @@ export async function getInterviewReportByIdController(req, res) {
     if (!mongoose.Types.ObjectId.isValid(interviewId))
       return res.status(400).json({ message: "Invalid interview report ID" });
 
-    const cacheKey = CACHE_KEYS.reportById(interviewId);
-    let report = await cacheGet(cacheKey);
-
-    if (!report) {
-      report = await InterviewReport.findOne({
-        _id: interviewId,
-        user: req.user.id,
-      });
-      if (!report)
-        return res.status(404).json({ message: "Interview report not found" });
-      await cacheSet(cacheKey, report, CACHE_TTL.REPORT);
-    }
-
+    const report = await InterviewReport.findOne({ _id: interviewId, user: req.user.id });
+    if (!report) return res.status(404).json({ message: "Interview report not found" });
     return res.status(200).json({ report });
   } catch (error) {
     console.error("Get interview report by id error:", error);
@@ -186,8 +168,10 @@ export async function generateResumePdfController(req, res) {
     if (!report)
       return res.status(404).json({ message: "Interview report not found" });
 
+    const resume = await resumeSource(req, res);
+    if (!resume) return;
     const pdfBuffer = await generateResumePdf({
-      resume: "",
+      resume,
       selfDescription: report.selfDescription || "",
       jobDescription: report.jobDescription || "",
     });
@@ -222,7 +206,6 @@ export async function deleteReportController(req, res) {
     if (!report) return res.status(404).json({ message: "Report not found." });
 
     // Invalidate caches
-    await cacheDel(CACHE_KEYS.reportById(interviewId));
     await cacheDelPattern(`reports:list:${req.user.id}:*`);
 
     return res.status(200).json({ message: "Report deleted." });

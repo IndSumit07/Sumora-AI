@@ -1,5 +1,5 @@
 import { Menu } from "lucide-react";
-import { useLocation, useParams } from "react-router-dom";
+import { useLocation } from "react-router-dom";
 
 const routeTitles = {
   "/dashboard/new": "New Session",

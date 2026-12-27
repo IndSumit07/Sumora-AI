@@ -793,7 +793,7 @@ const AnalysisForm = ({
   onCancelRequestChange,
 }) => {
   const { generateReport, fetchJobFromUrl } = useInterview();
-  const { user } = useAuth();
+  const { user, setUser } = useAuth();
   const tokensAvailable = user?.tokens || 0;
   const REPORT_COST = 25;
 
@@ -884,6 +884,10 @@ const AnalysisForm = ({
       toast.error("Please upload a PDF resume.");
       return;
     }
+    if (resumeMode === "text" && resumeText.trim().length > 24000) {
+      toast.error("Resume exceeds 24,000 characters. Please shorten it before continuing.");
+      return;
+    }
     if (resumeMode === "text" && !resumeText.trim()) {
       toast.error("Please paste your resume text.");
       return;
@@ -898,11 +902,12 @@ const AnalysisForm = ({
     setLoading(true);
     try {
       const report = await generateReport(
-        { role, jobDescription, selfDescription },
+        { role, jobDescription, selfDescription, resumeText: resumeMode === "text" ? resumeText : "" },
         resumeMode === "upload" ? resumeFile : null,
         controller.signal,
       );
-      onReportGenerated(report);
+      if (Number.isFinite(report.tokensLeft)) setUser(prev => prev && ({ ...prev, tokens: report.tokensLeft }));
+      onReportGenerated(report, resumeMode === "text" ? resumeText : resumeFile);
     } catch (err) {
       if (err?.code === "ERR_CANCELED" || err?.name === "CanceledError") {
         toast("Analysis cancelled.");
@@ -1099,7 +1104,6 @@ const AnalysisForm = ({
               onChange={(e) => setResumeText(e.target.value)}
               placeholder="Paste your full resume content here…"
               rows={10}
-              maxLength={5000}
               className="w-full rounded-xl border border-gray-200 dark:border-[#333] px-4 py-3 text-sm text-gray-900 dark:text-gray-200 bg-transparent dark:bg-[#1e1e1e] outline-none transition-all placeholder:text-gray-400 focus:border-[#ea580c] focus:ring-1 focus:ring-[#ea580c] resize-none"
             />
           )}
@@ -1214,7 +1218,7 @@ export default function AnalyzeView() {
       .then(setReports)
       .catch(console.error)
       .finally(() => setListLoading(false));
-  }, []);
+  }, [getAllReports]);
 
   useEffect(() => {
     if (["form", "detail"].includes(view)) {
@@ -1248,7 +1252,9 @@ export default function AnalyzeView() {
     setView("form");
   };
 
-  const handleReportGenerated = (report) => {
+  const sources = useRef(new Map());
+  const handleReportGenerated = (report, source) => {
+    sources.current.set(report._id, source);
     setReports((prev) => [
       {
         _id: report._id,
@@ -1267,6 +1273,7 @@ export default function AnalyzeView() {
   const handleDeleteReport = async (id) => {
     try {
       await deleteReport(id);
+      sources.current.delete(id);
       setReports((prev) => prev.filter((r) => r._id !== id));
       if (selectedId === id) {
         setSelectedId(null);
@@ -1285,9 +1292,23 @@ export default function AnalyzeView() {
 
   const handleDownloadPdf = async () => {
     if (!selectedReport) return;
+    let source = sources.current.get(selectedReport._id);
+    if (!source) {
+      toast("Select the original resume PDF for this saved report.");
+      source = await new Promise(resolve => {
+        const picker = document.createElement("input");
+        picker.type = "file";
+        picker.accept = "application/pdf";
+        picker.onchange = () => resolve(picker.files[0]);
+        picker.oncancel = () => resolve(null);
+        picker.click();
+      });
+      if (!source) return;
+    }
     setPdfLoading(true);
     try {
-      await generatePdf(selectedReport._id);
+      await generatePdf(selectedReport._id, source);
+      sources.current.set(selectedReport._id, source);
     } catch (err) {
       toast.error(err.response?.data?.message || "Failed to generate PDF.");
     } finally {

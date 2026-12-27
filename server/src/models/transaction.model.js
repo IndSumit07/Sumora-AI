@@ -35,7 +35,7 @@ const transactionSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ["created", "success", "failed", "refunded"],
+      enum: ["created", "success", "failed", "refunding", "refunded"],
       default: "created",
     },
     refund_id: {

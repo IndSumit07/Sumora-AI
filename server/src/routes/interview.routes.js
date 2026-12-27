@@ -1,3 +1,5 @@
+import { getVoiceToken, speak } from "../controllers/voice.controller.js";
+import { getStats } from "../controllers/stats.controller.js";
 import express from "express";
 import { authMiddleware } from "../middlewares/auth.middleware.js";
 import {
@@ -18,6 +20,7 @@ import {
   startPrepareController,
   answerInterviewController,
   endInterviewController,
+  checkpointController,
   getLiveInterviewController,
   getAllLiveInterviewsController,
   deleteLiveInterviewController,
@@ -39,6 +42,9 @@ import {
 } from "../controllers/codingInterview.controller.js";
 
 const interviewRouter = express.Router();
+interviewRouter.get("/stats", apiLimiter, authMiddleware, getStats);
+interviewRouter.post("/voice-token", apiLimiter, authMiddleware, getVoiceToken);
+interviewRouter.post("/tts", aiLimiter, authMiddleware, speak);
 
 // ── AI-report endpoints ────────────────────────────────────────────────────────
 
@@ -69,6 +75,7 @@ interviewRouter.post(
   "/resume/pdf/:interviewReportId",
   aiLimiter,
   authMiddleware,
+  upload.single("resume"),
   generateResumePdfController,
 );
 
@@ -104,6 +111,7 @@ interviewRouter.post(
   answerInterviewController,
 );
 // POST /api/interview/end                — end interview, generate & return feedback
+interviewRouter.post("/checkpoint", apiLimiter, authMiddleware, checkpointController);
 interviewRouter.post("/end", aiLimiter, authMiddleware, endInterviewController);
 // GET  /api/interview/live               — list all live interviews for user (?mode=job|prepare)
 // NOTE: registered BEFORE /live/:id to avoid route shadowing

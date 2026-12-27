@@ -1,6 +1,6 @@
 import { liquidMetalFragmentShader, ShaderMount } from "@paper-design/shaders";
 import { Sparkles } from "lucide-react";
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import ErrorBoundary from "../ErrorBoundary";
 
 export function LiquidMetalButton(props) {

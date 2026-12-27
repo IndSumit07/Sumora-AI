@@ -21,6 +21,7 @@ export async function initPdfCluster() {
 
   // Define the PDF generation task once
   await cluster.task(async ({ page, data: { htmlContent } }) => {
+    await page.setJavaScriptEnabled(false);
     await page.setContent(htmlContent, { waitUntil: "networkidle0" });
 
     const pdfBuffer = await page.pdf({
@@ -31,7 +32,6 @@ export async function initPdfCluster() {
         left: CONFIG.pdf.MARGIN_LEFT,
         right: CONFIG.pdf.MARGIN_RIGHT,
       },
-      pageRanges: CONFIG.pdf.PAGE_RANGES,
       scale: CONFIG.pdf.SCALE,
     });
 

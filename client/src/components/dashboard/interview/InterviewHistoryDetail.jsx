@@ -572,7 +572,7 @@ export default function InterviewHistoryDetail({ interview }) {
   const userFeedback = interview.userFeedback || null;
   const isCompleted = interview.status === "completed";
   const hasConversation = (interview.conversation?.length ?? 0) > 0;
-  const insufficientData = feedback?.insufficientData === true;
+  const insufficientData = interview.score == null || feedback?.insufficientData === true;
   const answeredCount = feedback?.answeredCount ?? 0;
   const requiredCount = feedback?.requiredCount ?? 5;
 
@@ -604,7 +604,9 @@ export default function InterviewHistoryDetail({ interview }) {
             {date} · {interview.conversation?.length ?? 0} questions
           </div>
 
-          {isCompleted && insufficientData ? (
+          {isCompleted && interview.score == null && !feedback?.insufficientData ? (
+            <p className="text-sm text-gray-500">No performance score is available for this session.</p>
+          ) : isCompleted && insufficientData ? (
             <div className="max-w-xs">
               <p className="text-sm text-gray-500 dark:text-gray-400 mb-3 leading-relaxed">
                 Only{" "}

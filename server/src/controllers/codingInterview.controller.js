@@ -1,3 +1,5 @@
+import { charge } from "../services/balance.js";
+import { normalizeHistory, historySummary } from "../services/history.js";
 import mongoose from "mongoose";
 import CodingInterview from "../models/codingInterview.model.js";
 import User from "../models/user.model.js";
@@ -14,18 +16,14 @@ import { CONFIG, parsePagination } from "../configs/app.config.js";
 import {
   cacheGet,
   cacheSet,
-  cacheDel,
   cacheDelPattern,
   CACHE_KEYS,
   CACHE_TTL,
   invalidateUserCache,
 } from "../services/redis.service.js";
 
-const COSTS = {
-  CODING_INTERVIEW: 35,
-};
 
-const INTERVIEW_DURATION_MS = 45 * 60 * 1000; // 45 minutes for coding
+const INTERVIEW_DURATION_MS = CONFIG.interview.CODING_DURATION_MS;
 
 function isInterviewExpired(interview) {
   if (!interview?.createdAt) return false;
@@ -74,13 +72,13 @@ export async function startCodingInterviewController(req, res) {
     }
 
     const user = await User.findById(req.user.id);
-    if (!user || user.tokens < COSTS.CODING_INTERVIEW) {
+    if (!user || user.tokens < CONFIG.tokens.CODING_INTERVIEW) {
       return res
         .status(402)
         .json({ message: "Insufficient tokens to start a coding interview." });
     }
 
-    const interview = await CodingInterview.create({
+    const interview = new CodingInterview({
       user: req.user.id,
       mode: "coding",
       language,
@@ -108,8 +106,10 @@ export async function startCodingInterviewController(req, res) {
     });
     await interview.save();
 
-    user.tokens -= COSTS.CODING_INTERVIEW;
-    await user.save();
+    if (!await charge(user, CONFIG.tokens.CODING_INTERVIEW, interview)) {
+      cleanupChain(String(interview._id));
+      return res.status(402).json({ message: "Insufficient tokens." });
+    }
 
     await invalidateUserCache(req.user.id);
 
@@ -160,7 +160,6 @@ export async function submitCodeController(req, res) {
 
     if (isInterviewExpired(interview)) {
       const completed = await completeCodingInterview(interview);
-      await cacheDel(CACHE_KEYS.interviewById(interviewId));
       await cacheDelPattern(`interviews:list:${req.user.id}:*`);
       return res.status(200).json({
         interviewEnded: true,
@@ -237,7 +236,6 @@ export async function sendMessageController(req, res) {
 
     if (isInterviewExpired(interview)) {
       const completed = await completeCodingInterview(interview);
-      await cacheDel(CACHE_KEYS.interviewById(interviewId));
       await cacheDelPattern(`interviews:list:${req.user.id}:*`);
       return res.status(200).json({
         interviewEnded: true,
@@ -306,13 +304,12 @@ export async function endCodingInterviewController(req, res) {
       }
       return res.status(200).json({
         feedback: parsedFeedback ?? interview.feedback,
-        score: interview.score || 0,
+        score: normalizeHistory(interview.toObject()).score,
       });
     }
 
     const completed = await completeCodingInterview(interview);
 
-    await cacheDel(CACHE_KEYS.interviewById(interviewId));
     await cacheDelPattern(`interviews:list:${req.user.id}:*`);
 
     return res.status(200).json(completed);
@@ -326,7 +323,7 @@ export async function endCodingInterviewController(req, res) {
 
 async function completeCodingInterview(interview) {
   let feedback = null;
-  let overallScore = 0;
+  let overallScore = null;
 
   const codeSubmissions = interview.codeSubmissions || [];
 
@@ -352,11 +349,13 @@ async function completeCodingInterview(interview) {
       interview.conversation || [],
       codeSubmissions,
     );
-    overallScore = feedback?.overallScore || 0;
+    if (!Number.isFinite(feedback?.overallScore)) throw new Error("Could not grade this attempt. Please retry.");
+    overallScore = feedback.overallScore;
   }
 
   interview.feedback = feedback ? JSON.stringify(feedback) : "";
   interview.score = overallScore;
+  interview.completedAt = new Date();
   interview.status = "completed";
   await interview.save();
 
@@ -373,36 +372,11 @@ export async function getCodingInterviewController(req, res) {
     if (!mongoose.Types.ObjectId.isValid(interviewId))
       return res.status(400).json({ message: "Invalid interviewId." });
 
-    const cacheKey = CACHE_KEYS.interviewById(interviewId);
-    let result = await cacheGet(cacheKey);
-
-    if (!result) {
-      const interview = await CodingInterview.findOne({
-        _id: interviewId,
-        user: req.user.id,
-      });
-      if (!interview)
-        return res.status(404).json({ message: "Interview not found." });
-
-      let parsedFeedback = null;
-      if (interview.feedback) {
-        try {
-          parsedFeedback = JSON.parse(interview.feedback);
-        } catch {
-          /* raw string */
-        }
-      }
-
-      result = {
-        interview: {
-          ...interview.toObject(),
-          feedback: parsedFeedback ?? interview.feedback,
-        },
-      };
-
-      await cacheSet(cacheKey, result, CACHE_TTL.INTERVIEW);
-    }
-
+    const interview = await CodingInterview.findOne({
+      _id: interviewId, user: req.user.id,
+    }).lean();
+    if (!interview) return res.status(404).json({ message: "Interview not found." });
+    const result = { interview: normalizeHistory(interview) };
     return res.status(200).json(result);
   } catch (error) {
     console.error("Get coding interview error:", error);
@@ -428,6 +402,7 @@ export async function getAllCodingInterviewsController(req, res) {
             language: 1,
             difficulty: 1,
             score: 1,
+            feedback: 1,
             status: 1,
             problemStatement: 1,
             createdAt: 1,
@@ -440,7 +415,7 @@ export async function getAllCodingInterviewsController(req, res) {
       ]);
 
       result = {
-        interviews,
+        interviews: interviews.map(historySummary),
         pagination: {
           page,
           limit,
@@ -476,7 +451,6 @@ export async function deleteCodingInterviewController(req, res) {
 
     cleanupChain(interviewId);
 
-    await cacheDel(CACHE_KEYS.interviewById(interviewId));
     await cacheDelPattern(`interviews:list:${req.user.id}:*`);
 
     return res.status(200).json({ message: "Interview deleted." });

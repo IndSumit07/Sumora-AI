@@ -1,12 +1,13 @@
-import { useState } from "react";
+import api from "../../lib/api";
+import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import {
+  Code2,
   Mic,
   BarChart2,
   BookOpen,
   Zap,
-  TrendingUp,
   ArrowRight,
   Clock,
   Star,
@@ -27,11 +28,7 @@ const greeting = () => {
   return "Good evening";
 };
 
-const formatDate = (daysAgo) => {
-  const d = new Date();
-  d.setDate(d.getDate() - daysAgo);
-  return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-};
+const formatScore = value => value == null ? "—" : `${value}%`;
 
 /* ── Filter Tabs ─────────────────────────────────────── */
 const FILTERS = ["All Services", "Interview", "Prepare", "Analyze"];
@@ -50,11 +47,7 @@ const SERVICES = [
     iconBg: "#ea580c",
     accentColor: "#ea580c",
     tokenCost: 20,
-    usedCount: 3,
-    totalCount: 10,
     category: "Interview",
-    rating: 4.9,
-    participants: 1240,
     description:
       "Live voice interview with company-specific style and full performance report.",
   },
@@ -70,16 +63,12 @@ const SERVICES = [
     iconBg: "#7c3aed",
     accentColor: "#7c3aed",
     tokenCost: 20,
-    usedCount: 5,
-    totalCount: 12,
     category: "Prepare",
-    rating: 4.7,
-    participants: 890,
     description:
       "Targeted Q&A practice and role-specific preparation workflows.",
   },
   {
-    id: "analyze",
+    id: "analysis",
     to: "/dashboard/analyze",
     tag: "🤖 AI-Powered",
     tagBg: "#0ea5e9",
@@ -90,79 +79,13 @@ const SERVICES = [
     iconBg: "#0ea5e9",
     accentColor: "#0ea5e9",
     tokenCost: 25,
-    usedCount: 2,
-    totalCount: 8,
     category: "Analyze",
-    rating: 4.8,
-    participants: 680,
     description:
       "ATS scoring and section-based resume feedback against job requirements.",
   },
 ];
 
-/* ── Recent Sessions Data ─────────────────────────────── */
-const RECENT_SESSIONS = [
-  {
-    id: 1,
-    title: "Software Engineer Interview",
-    subtitle: "AI Mock Interview — Full-stack",
-    type: "Interview",
-    icon: Mic,
-    iconColor: "#ea580c",
-    score: 82,
-    duration: "28 min",
-    date: formatDate(1),
-    status: "completed",
-  },
-  {
-    id: 2,
-    title: "System Design Q&A",
-    subtitle: "Interview Prep — Architecture",
-    type: "Prepare",
-    icon: BookOpen,
-    iconColor: "#7c3aed",
-    score: 76,
-    duration: "40 min",
-    date: formatDate(2),
-    status: "completed",
-  },
-  {
-    id: 3,
-    title: "Resume for SDE Role",
-    subtitle: "Resume Analysis — ATS Check",
-    type: "Analyze",
-    icon: BarChart2,
-    iconColor: "#0ea5e9",
-    score: 91,
-    duration: "12 min",
-    date: formatDate(3),
-    status: "completed",
-  },
-  {
-    id: 4,
-    title: "Behavioral Interview Round",
-    subtitle: "AI Mock Interview — FAANG style",
-    type: "Interview",
-    icon: Mic,
-    iconColor: "#ea580c",
-    score: 68,
-    duration: "35 min",
-    date: formatDate(5),
-    status: "completed",
-  },
-  {
-    id: 5,
-    title: "DSA Practice Session",
-    subtitle: "Interview Prep — Algorithms",
-    type: "Prepare",
-    icon: BookOpen,
-    iconColor: "#7c3aed",
-    score: 74,
-    duration: "55 min",
-    date: formatDate(6),
-    status: "completed",
-  },
-];
+const sessionIcons = { Interview: Mic, Prepare: BookOpen, Analysis: BarChart2, Coding: Code2 };
 
 /* ── Avatar group ─────────────────────────────────────── */
 const AvatarGroup = ({ count, colors }) => (
@@ -180,9 +103,9 @@ const AvatarGroup = ({ count, colors }) => (
         {String.fromCharCode(65 + i)}
       </div>
     ))}
-    {count > colors.length && (
+    {count != null && (
       <span className="text-xs text-gray-500 dark:text-gray-400 ml-1.5 font-medium">
-        +{count - colors.length}
+        {count}
       </span>
     )}
   </div>
@@ -190,6 +113,7 @@ const AvatarGroup = ({ count, colors }) => (
 
 /* ── Score Badge ────────────────────────────────────── */
 const ScoreBadge = ({ score }) => {
+  if (score == null) return "—";
   const color =
     score >= 80 ? "#10b981" : score >= 65 ? "#f59e0b" : "#ef4444";
   return (
@@ -206,7 +130,7 @@ const ScoreBadge = ({ score }) => {
 /* ── Service Card ─────────────────────────────────── */
 const ServiceCard = ({ service }) => {
   const Icon = service.icon;
-  const progress = Math.round((service.usedCount / service.totalCount) * 100);
+  const progress = service.totalCount ? Math.round((service.usedCount / service.totalCount) * 100) : 0;
 
   return (
     <Link
@@ -273,7 +197,7 @@ const ServiceCard = ({ service }) => {
       {/* Footer */}
       <div className="relative z-10 flex items-center justify-between mt-auto">
         <AvatarGroup
-          count={service.participants}
+          count={service.usedCount}
           colors={["#ea580c", "#7c3aed", "#0ea5e9", "#10b981"]}
         />
         <button
@@ -312,6 +236,16 @@ const DashboardHome = () => {
   const name = user?.username ? user.username.split(" ")[0] : "there";
   const tokens = user?.tokens || 0;
   const [activeFilter, setActiveFilter] = useState("All Services");
+
+  const [stats, setStats] = useState(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    api.get("/interview/stats", { signal: controller.signal })
+      .then(({ data }) => setStats(data))
+      .catch(() => { if (!controller.signal.aborted) setFailed(true); });
+    return () => controller.abort();
+  }, []);
 
   const filteredServices =
     activeFilter === "All Services"
@@ -363,7 +297,11 @@ const DashboardHome = () => {
             {/* Service Cards */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {filteredServices.map((service) => (
-                <ServiceCard key={service.id} service={service} />
+                <ServiceCard key={service.id} service={{
+                  ...service,
+                  usedCount: stats?.totals[service.id + "Done"] ?? 0,
+                  totalCount: stats?.totals[service.id + "All"] ?? 0,
+                }} />
               ))}
             </div>
 
@@ -378,19 +316,19 @@ const DashboardHome = () => {
               <StatCard
                 icon={Activity}
                 label="Sessions Done"
-                value="12"
+                value={stats?.totals.overallDone ?? "—"}
                 color="#7c3aed"
               />
               <StatCard
                 icon={Target}
                 label="Avg. Score"
-                value="78%"
+                value={formatScore(stats?.averages.overall)}
                 color="#0ea5e9"
               />
               <StatCard
                 icon={Award}
                 label="Best Score"
-                value="91%"
+                value={formatScore(stats?.maxScores.overall)}
                 color="#10b981"
               />
             </div>
@@ -432,8 +370,14 @@ const DashboardHome = () => {
 
               {/* Table rows */}
               <div className="divide-y divide-gray-50 dark:divide-[#1d1d1d]">
-                {RECENT_SESSIONS.map((session) => {
-                  const Icon = session.icon;
+                {!stats?.recentLogs.length && (
+                  <p className="py-4 text-xs text-gray-500">
+                    {failed ? "Could not load activity." : stats ? "Start a session to see your activity here." : "Loading activity…"}
+                  </p>
+                )}
+                {stats?.recentLogs.slice(0, 5).map((session) => {
+                  const Icon = sessionIcons[session.type] || Activity;
+                  const iconColor = SERVICES.find(s => s.category === session.type)?.accentColor || "#0ea5e9";
                   return (
                     <div
                       key={session.id}
@@ -443,11 +387,11 @@ const DashboardHome = () => {
                       <div className="flex items-center gap-3 min-w-0">
                         <div
                           className="w-8 h-8 rounded-xl flex items-center justify-center flex-shrink-0"
-                          style={{ background: session.iconColor + "18" }}
+                          style={{ background: iconColor + "18" }}
                         >
                           <Icon
                             size={14}
-                            style={{ color: session.iconColor }}
+                            style={{ color: iconColor }}
                           />
                         </div>
                         <div className="min-w-0">
@@ -455,7 +399,7 @@ const DashboardHome = () => {
                             {session.title}
                           </p>
                           <p className="text-[11px] text-gray-400 truncate">
-                            {session.subtitle}
+                            {session.status} · {new Date(session.createdAt).toLocaleDateString()}
                           </p>
                         </div>
                       </div>
@@ -582,11 +526,11 @@ const DashboardHome = () => {
 
               <div className="flex items-center gap-2 mb-5">
                 <AvatarGroup
-                  count={890}
+                  count={stats?.totals.prepareDone ?? 0}
                   colors={["#ea580c", "#7c3aed", "#0ea5e9"]}
                 />
                 <span className="text-[11px] text-gray-400">
-                  already practicing
+                  sessions completed
                 </span>
               </div>
 

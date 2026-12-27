@@ -779,7 +779,7 @@ All API calls go through `api` instance (`/api` prefix).
 **Returns:** `{ speak, stop, isSpeaking, isSynthesizing, isModelLoading: false }`
 
 - REST API TTS via Deepgram Aura (`aura-2-ophelia-en`)
-- Requires `VITE_DEEPGRAM_API_KEY`
+- Calls the authenticated `/api/interview/tts` endpoint. The voice agent uses temporary grants from the backend.
 
 ### `useServiceExitGuard.js`
 **Returns:** `{ isOpen, isConfirming, requestExit, confirmExit, cancelExit }`
@@ -1092,6 +1092,8 @@ jobs:
 | `TURNSTILE_SECRET_KEY` | Cloudflare Turnstile secret |
 | `RAZORPAY_KEY_ID` | Razorpay key |
 | `RAZORPAY_KEY_SECRET` | Razorpay secret |
+| `RAZORPAY_WEBHOOK_SECRET` | Signing secret for the Razorpay webhook |
+| `DEEPGRAM_API_KEY` | Server-only key for temporary voice credentials and TTS |
 | `REDIS_HOST` | Redis host |
 | `REDIS_PORT` | Redis port |
 | `REDIS_PASSWORD` | Redis password |
@@ -1102,7 +1104,6 @@ jobs:
 |---|---|
 | `VITE_API_URL` | Backend API base URL |
 | `VITE_GOOGLE_CLIENT_ID` | Google OAuth client ID |
-| `VITE_DEEPGRAM_API_KEY` | Deepgram API key |
 | `VITE_TURNSTILE_SITE_KEY` | Cloudflare Turnstile site key |
 | `VITE_LOGO_DEV_TOKEN` | logo.dev token for company logos |
 

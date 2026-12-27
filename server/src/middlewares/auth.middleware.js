@@ -1,6 +1,7 @@
+import User from "../models/user.model.js";
 import jwt from "jsonwebtoken";
 import Blacklist from "../models/blacklist.model.js";
-import { redis, CACHE_KEYS, CACHE_TTL, cacheGet, cacheSet } from "../services/redis.service.js";
+import { CACHE_KEYS, CACHE_TTL, cacheGet, cacheSet } from "../services/redis.service.js";
 
 /**
  * @name authMiddleware
@@ -32,6 +33,9 @@ export async function authMiddleware(req, res, next) {
 
   try {
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    if (!await User.exists({ _id: decoded.id })) {
+      return res.status(401).json({ message: "Account unavailable." });
+    }
     req.user = decoded;
     next();
   } catch (error) {

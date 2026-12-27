@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { CreditCard, Check, Zap, Loader2, AlertCircle } from "lucide-react";
 import { useAuth } from "../../../context/AuthContext";
 import toast from "react-hot-toast";
@@ -66,16 +66,15 @@ const BillingView = () => {
       if (res.data.success) {
         setTokens(res.data.tokens);
         setTransactions(res.data.transactions);
-        if (user) {
-          setUser({ ...user, tokens: res.data.tokens });
-        }
+        setUser(prev => prev && prev.tokens !== res.data.tokens
+          ? { ...prev, tokens: res.data.tokens } : prev);
       }
     } catch (error) {
       console.error("Failed to fetch tokens", error);
     } finally {
       setFetching(false);
     }
-  }, [user, setUser]);
+  }, [setUser]);
 
   useEffect(() => {
     fetchTokenData();
@@ -118,7 +117,7 @@ const BillingView = () => {
             }
           } catch (err) {
             console.error("Payment Error:", err);
-            toast.error("Payment verification failed.");
+            toast.error(err.response?.data?.message || "Payment verification failed.");
           }
         },
         prefill: {
@@ -171,7 +170,7 @@ const BillingView = () => {
                     transactionId,
                   });
                   if (res.data.success) {
-                    toast.success("Refund successful. Tokens removed.", {
+                    toast.success("Refund requested. Tokens reserved.", {
                       id: toastId,
                     });
                     fetchTokenData();

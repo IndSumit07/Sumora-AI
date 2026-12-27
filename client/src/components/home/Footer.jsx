@@ -178,7 +178,7 @@ const Footer = () => (
             </li>
             <li>
               <a
-                href="#"
+                href="/privacy.html"
                 className="hover:text-gray-900 dark:hover:text-white transition-colors"
               >
                 Privacy Policy
@@ -194,19 +194,19 @@ const Footer = () => (
         <p>© 2026 Sumora. All rights reserved.</p>
         <div className="flex items-center flex-wrap justify-center gap-x-8 gap-y-2">
           <a
-            href="#"
+            href="/terms.html"
             className="hover:text-gray-900 dark:hover:text-white transition-colors"
           >
             Terms of Service
           </a>
           <a
-            href="#"
+            href="/privacy.html"
             className="hover:text-gray-900 dark:hover:text-white transition-colors"
           >
             Privacy Policy
           </a>
           <a
-            href="#"
+            href="/privacy.html#cookies"
             className="hover:text-gray-900 dark:hover:text-white transition-colors"
           >
             Cookie Management
